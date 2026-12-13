@@ -45,12 +45,13 @@ actual="$(sha256sum "${IMAGE}" | awk '{print $1}')"
 [[ "${expected}" == "${actual}" ]] || { echo "FAIL: image checksum mismatch; expected ${expected} got ${actual}" >&2; exit 1; }
 echo "    checksum verified: ${actual}"
 
-# The verified image is the pristine base; never mutate it. Copy it to a
-# working disk that the VM boots (booting in-place turns the raw image into
-# qcow2, which breaks the checksum for any later re-provision).
+# The verified image is the pristine base; never mutate it. Create a qcow2
+# overlay that uses the image's actual format as its backing file.
 DISK="${WORK}/sysdhardener-ref.qcow2"
+IMAGE_FORMAT="$(qemu-img info "${IMAGE}" | awk -F': ' '/^file format:/ {print $2; exit}')"
+[[ -n "${IMAGE_FORMAT}" ]] || { echo "FAIL: could not determine image format" >&2; exit 1; }
 if [[ ! -f "${DISK}" ]]; then
-  qemu-img create -f qcow2 -F raw -b "${IMAGE}" "${DISK}" >/dev/null
+  qemu-img create -f qcow2 -F "${IMAGE_FORMAT}" -b "${IMAGE}" "${DISK}" >/dev/null
 fi
 
 echo "==> generate secret-free SSH key"

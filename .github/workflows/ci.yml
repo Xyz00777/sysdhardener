@@ -26,7 +26,7 @@ jobs:
 
       # The single source of truth for the local gates is
       # scripts/ci.sh; this job runs it so local and CI cannot drift.
-      - name: ci.sh (fmt, clippy, test, size, nix-single-source)
+      - name: ci.sh (all repository gates)
         env:
           SKIP_CARGO_DENY: "1"
         run: bash scripts/ci.sh

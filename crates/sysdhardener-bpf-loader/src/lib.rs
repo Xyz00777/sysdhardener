@@ -12,10 +12,15 @@
 //! depends on), so the two sides can never drift apart.
 
 mod bridge;
+mod error;
+
+pub use error::{LoaderError, REQUIRED_BPF_CAPABILITIES};
+
+use error::{map_ebpf_error, map_program_error};
 
 use aya::Ebpf;
 use aya::maps::RingBuf;
-use aya::programs::{CgroupAttachMode, CgroupSockAddr, ProgramError};
+use aya::programs::{CgroupAttachMode, CgroupSockAddr};
 use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -82,23 +87,6 @@ pub use bridge::{
     sock_events_to_observed_with_cgroup,
 };
 
-/// Typed failure of the loader.
-#[derive(Debug, thiserror::Error)]
-pub enum LoaderError {
-    /// The eBPF object could not be loaded.
-    #[error("bpf object load failed: {0}")]
-    Load(#[from] aya::EbpfError),
-    /// A program could not be found or converted.
-    #[error("program {0} unavailable: {1}")]
-    Program(String, ProgramError),
-    /// The program could not be attached to the cgroup.
-    #[error("attach to cgroup failed: {0}")]
-    Attach(String),
-    /// The event ring buffer could not be opened.
-    #[error("ring buffer open failed: {0}")]
-    RingBuf(String),
-}
-
 /// The event-ring map name in the eBPF object.
 const EVENT_MAP: &str = "EVENTS";
 
@@ -145,7 +133,7 @@ pub fn observe_cgroup_events_bounded(
     duration_ms: u64,
     max_events: usize,
 ) -> Result<SockEventBatch, LoaderError> {
-    let mut bpf = Ebpf::load(ebpf_object)?;
+    let mut bpf = Ebpf::load(ebpf_object).map_err(map_ebpf_error)?;
     attach_all(&mut bpf, cgroup_fd)?;
     let map = bpf
         .map_mut(EVENT_MAP)
@@ -229,10 +217,10 @@ fn attach_all(bpf: &mut Ebpf, cgroup_fd: &std::fs::File) -> Result<(), LoaderErr
             .map_err(|e| LoaderError::Program(name.to_owned(), e))?;
         program
             .load()
-            .map_err(|e| LoaderError::Program(name.to_owned(), e))?;
+            .map_err(|error| map_program_error(name, error))?;
         program
             .attach(cgroup_fd.as_fd(), CgroupAttachMode::Single)
-            .map_err(|e| LoaderError::Attach(format!("{name}: {e}")))?;
+            .map_err(|error| map_program_error(name, error))?;
     }
     Ok(())
 }

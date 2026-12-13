@@ -46,7 +46,9 @@ sysdhardener profiles service execution at the systemcall boundary to produce so
 
 ### 2.1 Privilege and Visibility Model
 
-- **Expected execution as root:** Complete visibility into process trees, capability operations, and cgroup socket creation requires root privileges.
+- **Least privilege by mode:** `observe` traces its own child and needs no extra capability. `attach` needs only same-uid descendant permission for an already-traceable process; `CAP_SYS_PTRACE` is the narrow requirement for cross-uid or arbitrary-pid attachment. `bpf-observe` requires `CAP_BPF` plus `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback.
+- **Typed refusals:** A denied ptrace operation returns `ObserveError::Privilege` with the operation, pid, and errno. A denied eBPF load/attach returns `LoaderError::Privilege` naming the required capabilities. Neither path silently falls back to a less capable observer.
+- **Target identity is untouched:** Privilege reduction applies only to the observer. The target's uid, gid, supplementary groups, and credentials are never changed.
 - **Degraded non-root visibility:** When run without root, sysdhardener detects its effective user ID via `/proc/self/status`, prints an explicit warning, and marks observation coverage as `degraded` in report envelopes.
 - **Root does not guarantee completeness:** Even under root, some kernel events may be lost or undelivered (e.g. ptrace stop limitations on certain kernels). Evidence is therefore accompanied by explicit coverage metrics.
 
@@ -199,7 +201,7 @@ The service is spawned under `sysdhardener observe <COMMAND>` (used directly or 
 
 The tool attaches externally to an already-running service without altering the unit's command line:
 - **ptrace attach (`attach`):** Attaches to an existing running process PID via `PTRACE_SEIZE`, monitoring active worker threads and newly spawned children until detached or until the process exits.
-- **eBPF cgroup observer (`bpf-observe` feature):** For environments with root and `CAP_BPF` on unified cgroups, attaches an in-kernel BPF program to the target unit's cgroup v2 hierarchy. It captures `sock_addr` hooks directly in kernel space and streams events to user space over an eBPF ring buffer, eliminating ptrace stop overhead for high-throughput network services.
+- **eBPF cgroup observer (`bpf-observe` feature):** For environments with `CAP_BPF` plus `CAP_NET_ADMIN` (or `CAP_SYS_ADMIN`) on unified cgroups, attaches an in-kernel BPF program to the target unit's cgroup v2 hierarchy. It captures `sock_addr` hooks directly in kernel space and streams events to user space over an eBPF ring buffer, eliminating ptrace stop overhead for high-throughput network services.
 
 ---
 
@@ -229,7 +231,7 @@ During initial discovery, several technical questions and boundaries were catalo
 | **Aggregator State** | In-memory vs. persistent database | **Resolved & Implemented.** Per-run in-memory aggregation with no background daemon cache. |
 | **Nix Dev Shells** | Flake and non-flake consistency | **Resolved & Implemented.** Both entry points consume `nix/dependencies.nix` (verified by CI). |
 | **Operational Model** | Permanent service vs. on-demand CLI | **Resolved & Scoped.** Strictly scoped to on-demand CLI profiling via `ExecStart=` launch (`observe`) or direct side-channel attachment (`attach` / eBPF cgroup). Permanent background daemonization is explicitly out of scope. |
-| **Privilege Model** | Privilege handling and dropping | **Resolved.** Requires root for comprehensive observation; warns and marks coverage degraded on non-root. Because the tool runs on demand during profiling and exits upon completion, running as root during trace and terminating is the complete, intended model. |
+| **Privilege Model** | Privilege handling and dropping | **Resolved.** Least privilege by mode: `observe` needs no extra capability, `attach` needs same-uid permission or `CAP_SYS_PTRACE`, and `bpf-observe` needs `CAP_BPF`+`CAP_NET_ADMIN` or `CAP_SYS_ADMIN`. Missing privileges produce typed refusals; target identity is never changed. Non-root visibility is degraded and reported. |
 | **Non-Syscall Hooks** | Supplementary hooks (LSM/VFS) | **Resolved for CLI.** Current recommendations derive purely from syscalls; non-syscall hooks are deferred. |
 
 ---

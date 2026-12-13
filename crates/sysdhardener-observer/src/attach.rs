@@ -149,6 +149,13 @@ fn attach_to_pid(pid: libc::pid_t) -> Result<Vec<libc::pid_t>, ObserveError> {
                     );
                 }
             }
+            if errno == libc::EPERM || errno == libc::EACCES {
+                return Err(ObserveError::Privilege {
+                    operation: "PTRACE_SEIZE",
+                    pid: tid,
+                    errno,
+                });
+            }
             return Err(ObserveError::Wait(format!(
                 "PTRACE_SEIZE failed (errno {errno}); the target may not be traceable by this user"
             )));

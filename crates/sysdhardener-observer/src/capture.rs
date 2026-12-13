@@ -79,6 +79,18 @@ pub enum ObserveError {
     /// Reading the target's memory (sockaddr) failed.
     #[error("target memory read failed: {0}")]
     Memory(String),
+    /// The observer lacked permission for a ptrace operation.
+    #[error(
+        "ptrace permission denied during {operation} for pid {pid} (errno {errno}); requires a same-uid descendant or CAP_SYS_PTRACE"
+    )]
+    Privilege {
+        /// The ptrace operation that was denied.
+        operation: &'static str,
+        /// The target pid.
+        pid: i32,
+        /// The errno returned by ptrace.
+        errno: i32,
+    },
 }
 
 /// The ptrace-based observer. A unit value; each [`observe`] call

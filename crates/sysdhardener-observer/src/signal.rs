@@ -49,6 +49,10 @@ impl Drop for SignalGuard {
     fn drop(&mut self) {
         TRACER_THREAD.store(0, Ordering::SeqCst);
         unsafe {
+            let mut ignore: libc::sigaction = std::mem::zeroed();
+            ignore.sa_sigaction = libc::SIG_IGN;
+            libc::sigemptyset(std::ptr::addr_of_mut!(ignore.sa_mask));
+            libc::sigaction(libc::SIGALRM, &raw const ignore, std::ptr::null_mut());
             for (sig, action) in &self.old_actions {
                 libc::sigaction(*sig, action, std::ptr::null_mut());
             }
@@ -101,7 +105,7 @@ pub(super) fn arm_timer(duration_ms: u64) {
     it.it_value.tv_sec = i64::try_from(sec).unwrap_or(i64::MAX);
     it.it_value.tv_usec = i64::try_from(if duration_ms == 0 { 1 } else { usec }).unwrap_or(0);
     it.it_interval.tv_sec = 0;
-    it.it_interval.tv_usec = 50_000;
+    it.it_interval.tv_usec = 0;
     unsafe {
         libc::setitimer(libc::ITIMER_REAL, &raw const it, std::ptr::null_mut());
     }

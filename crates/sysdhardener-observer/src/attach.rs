@@ -8,13 +8,15 @@
 //! `PTRACE_SEIZE`; the eBPF cgroup-attached mechanism (root-only)
 //! remains the deferred future swap.
 
-use sysdhardener_core::ObservedEvent;
+use sysdhardener_core::{CaptureLimits, ObservedEvent};
 
 use super::capture::OBSERVE_LOCK;
 use super::capture::ObserveError;
 use super::capture::TraceMode;
 use super::capture::run_trace_loop;
 use super::signal::install_forward_handlers;
+use crate::ObservationResult;
+use crate::TargetStatus;
 
 /// Attach to an already-running process (`pid`) and capture the
 /// address-family and capability-relevant syscalls of its whole
@@ -46,12 +48,32 @@ pub fn observe_pid_with_duration(
     pid: libc::pid_t,
     duration_ms: Option<u64>,
 ) -> Result<Vec<ObservedEvent>, ObserveError> {
+    let duration = duration_ms.map(std::time::Duration::from_millis);
+    let limits = CaptureLimits::default().with_duration(duration);
+    observe_pid_with_limits(pid, limits).map(ObservationResult::into_events)
+}
+
+/// Attach to an already-running process and capture under explicit
+/// event, byte, and duration limits.
+///
+/// # Errors
+/// Returns [`ObserveError`] when the attach fails or the wait loop hits
+/// an unexpected state.
+pub fn observe_pid_with_limits(
+    pid: libc::pid_t,
+    limits: CaptureLimits,
+) -> Result<ObservationResult, ObserveError> {
     let _guard = OBSERVE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sig_guard = install_forward_handlers();
     let attached = attach_to_pid(pid)?;
-    run_trace_loop(&attached, TraceMode::Attach, duration_ms).map(|capture| capture.events)
+    let capture = run_trace_loop(&attached, TraceMode::Attach, limits)?;
+    Ok(ObservationResult::new(
+        capture.events,
+        TargetStatus::Unknown,
+        capture.stats,
+    ))
 }
 
 /// Enumerate all active thread IDs (TIDs) for a process from `/proc/<pid>/task/`.

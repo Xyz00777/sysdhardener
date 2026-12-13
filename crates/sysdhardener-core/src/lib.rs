@@ -30,6 +30,7 @@ mod analysis_output;
 mod analysis_recommend;
 mod atomic_write;
 mod capability;
+mod capture_limits;
 mod compatibility;
 mod concise_render;
 mod detailed_entry;
@@ -76,6 +77,10 @@ pub use capability::{
     LinuxCapability, is_capability_event, recommend_ambient_capabilities,
     recommend_capability_bounding_set, successfully_used_capabilities, syscall_to_capabilities,
     syscall_to_inherent_capabilities,
+};
+pub use capture_limits::{
+    BoundedEventBuffer, CaptureLimit, CaptureLimits, CaptureStats, CapturedEvents,
+    DEFAULT_MAX_CAPTURE_BYTES, DEFAULT_MAX_CAPTURE_EVENTS,
 };
 pub use compatibility::{
     CompatibilityRecord, RestrictAddressFamilies, SupportStatus, SystemdCompatibility,

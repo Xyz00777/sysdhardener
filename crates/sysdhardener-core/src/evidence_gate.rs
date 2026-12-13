@@ -8,11 +8,17 @@ use crate::fixture::CoverageQuality;
 
 /// Inputs to the central actionable-output gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent evidence-presence flags are the gate's explicit input contract"
+)]
 pub struct EvidenceSignals {
     /// Effective observation coverage (visibility composed with wire coverage).
     pub coverage: CoverageQuality,
     /// Declared dropped events.
     pub dropped_events: u32,
+    /// Whether a capture budget truncated the observation window.
+    pub truncated: bool,
     /// Whether an address family outside the modeled set was observed.
     pub unknown_address_family: bool,
     /// Whether capability evidence was present.
@@ -69,12 +75,18 @@ const fn address_domain(signals: EvidenceSignals) -> EvidenceDomainStatus {
     }
 }
 
-const fn event_loss_domain(dropped_events: u32) -> EvidenceDomainStatus {
+const fn event_loss_domain(dropped_events: u32, truncated: bool) -> EvidenceDomainStatus {
     if dropped_events > 0 {
         EvidenceDomainStatus::new(
             EvidenceDomain::EventLoss,
             CoverageState::Partial,
             "events were dropped during observation",
+        )
+    } else if truncated {
+        EvidenceDomainStatus::new(
+            EvidenceDomain::EventLoss,
+            CoverageState::Partial,
+            "a capture budget truncated the observation window",
         )
     } else {
         EvidenceDomainStatus::new(
@@ -134,7 +146,7 @@ pub fn gate_actionable_output(signals: EvidenceSignals) -> ActionableOutput {
             signals.target_status,
             target_status_detail(signals.target_status),
         ),
-        event_loss_domain(signals.dropped_events),
+        event_loss_domain(signals.dropped_events, signals.truncated),
     ];
     let actionable = domains.iter().all(|status| status.state().is_sufficient());
     ActionableOutput::new(actionable, domains)

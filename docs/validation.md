@@ -22,9 +22,11 @@ The reference VM was verified on 2026-08-22 as Ubuntu 26.04 LTS (resolute), x86_
 
 ## Performance findings
 
-The release fixture pipeline scales linearly at roughly 2 microseconds per event. The 1M-event case took about 1.96 seconds and peaked at about 561 MB RSS. Parsing dominates runtime; aggregation, recommendation, projection, and serialization operate on the small per-family aggregate and are effectively constant-size after parsing.
+The release fixture pipeline scales linearly at roughly 2 microseconds per event. The 1M-event case took about 2.38 seconds and peaked at about 558 MiB RSS on 2026-12-13 (release build). The documented budget for the 1M-event fixture is 5 seconds and 768 MiB RSS. Parsing dominates runtime; aggregation, recommendation, projection, and serialization operate on the small per-family aggregate and are effectively constant-size after parsing.
 
 TRACE logging is bounded by `--max-trace-events` (alias `--max-raw-events`) and routed to a dedicated debug file; at 100K events, the measured full-cap trace run was about 2.5 times the default INFO run. The current scope does not require optimization, but streaming/one-pass parsing is the main future performance opportunity.
+
+Live capture is bounded independently of logging. The default retention budget is 1,000,000 events and 256 MiB of estimated event data. `observe` also defaults to a 300,000 ms window; `attach` accepts `--duration-ms`; `bpf-observe` defaults to a 10,000 ms window. `--max-events`, `--max-bytes`, and `--duration-ms` (where applicable) override these limits. Once a budget is reached, later events are counted as dropped and the run is marked inconclusive: report `event_loss.truncated` is `true`, live coverage is `degraded`, and actionable settings are withheld. `0` disables the corresponding count or duration limit.
 
 ## Limitations
 

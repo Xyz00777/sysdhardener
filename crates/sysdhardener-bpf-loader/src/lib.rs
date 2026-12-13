@@ -19,6 +19,7 @@ use aya::programs::{CgroupAttachMode, CgroupSockAddr, ProgramError};
 use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use sysdhardener_core::{CaptureLimit, DEFAULT_MAX_CAPTURE_EVENTS};
 use sysdhardener_wire_format::{SockEvent, decode};
 
 static STOP_FLAG: AtomicBool = AtomicBool::new(false);
@@ -101,6 +102,17 @@ pub enum LoaderError {
 /// The event-ring map name in the eBPF object.
 const EVENT_MAP: &str = "EVENTS";
 
+/// A bounded eBPF capture batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SockEventBatch {
+    /// Retained ring-buffer events.
+    pub events: Vec<SockEvent>,
+    /// Events dropped after a count or duration limit was reached.
+    pub dropped_events: u32,
+    /// The budget that stopped the capture, when any.
+    pub limit_hit: Option<CaptureLimit>,
+}
+
 /// Attach the loaded program to a cgroup and capture events for
 /// `duration_ms` milliseconds, returning the decoded events.
 ///
@@ -112,6 +124,27 @@ pub fn observe_cgroup_events(
     cgroup_fd: &std::fs::File,
     duration_ms: u64,
 ) -> Result<Vec<SockEvent>, LoaderError> {
+    observe_cgroup_events_bounded(
+        ebpf_object,
+        cgroup_fd,
+        duration_ms,
+        DEFAULT_MAX_CAPTURE_EVENTS,
+    )
+    .map(|batch| batch.events)
+}
+
+/// Attach the loaded program to a cgroup and capture at most
+/// `max_events` ring-buffer events for `duration_ms` milliseconds.
+///
+/// # Errors
+/// Returns [`LoaderError`] when the object fails to load, a program
+/// cannot be attached, or the ring buffer cannot be opened.
+pub fn observe_cgroup_events_bounded(
+    ebpf_object: &[u8],
+    cgroup_fd: &std::fs::File,
+    duration_ms: u64,
+    max_events: usize,
+) -> Result<SockEventBatch, LoaderError> {
     let mut bpf = Ebpf::load(ebpf_object)?;
     attach_all(&mut bpf, cgroup_fd)?;
     let map = bpf
@@ -124,23 +157,64 @@ pub fn observe_cgroup_events(
         .ok_or_else(|| LoaderError::RingBuf("duration overflow".to_owned()))?;
 
     let _sig_guard = install_signal_handlers();
-    let mut events = Vec::new();
+    let mut events: Vec<SockEvent> = Vec::new();
+    let mut seen: u32 = 0;
+    let mut dropped: u32 = 0;
+    let mut limit_hit: Option<CaptureLimit> = None;
     while std::time::Instant::now() < deadline && !STOP_FLAG.load(Ordering::SeqCst) {
         while let Some(item) = ring.next() {
             let bytes: &[u8] = &item;
             if let Some(event) = decode(bytes) {
-                events.push(event);
+                admit_sock_event(
+                    &mut events,
+                    &mut seen,
+                    &mut dropped,
+                    &mut limit_hit,
+                    max_events,
+                    event,
+                );
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    if std::time::Instant::now() >= deadline && !STOP_FLAG.load(Ordering::SeqCst) {
+        limit_hit.get_or_insert(CaptureLimit::Duration);
+    }
     while let Some(item) = ring.next() {
         let bytes: &[u8] = &item;
         if let Some(event) = decode(bytes) {
-            events.push(event);
+            admit_sock_event(
+                &mut events,
+                &mut seen,
+                &mut dropped,
+                &mut limit_hit,
+                max_events,
+                event,
+            );
         }
     }
-    Ok(events)
+    Ok(SockEventBatch {
+        events,
+        dropped_events: dropped,
+        limit_hit,
+    })
+}
+
+fn admit_sock_event(
+    events: &mut Vec<SockEvent>,
+    seen: &mut u32,
+    dropped: &mut u32,
+    limit_hit: &mut Option<CaptureLimit>,
+    max_events: usize,
+    event: SockEvent,
+) {
+    *seen = seen.saturating_add(1);
+    if limit_hit.is_some() || events.len() >= max_events {
+        limit_hit.get_or_insert(CaptureLimit::Events);
+        *dropped = dropped.saturating_add(1);
+        return;
+    }
+    events.push(event);
 }
 
 /// Attach every sockaddr program in the object to the cgroup.

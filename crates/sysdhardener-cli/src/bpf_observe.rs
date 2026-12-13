@@ -12,13 +12,13 @@
 
 use std::path::PathBuf;
 
-use sysdhardener_core::CapabilityProbe;
+use sysdhardener_core::BoundedEventBuffer;
+use sysdhardener_core::CaptureLimits;
+use sysdhardener_core::CoverageQuality;
 use sysdhardener_core::EvidenceContext;
-use sysdhardener_core::ProcStatusCapabilityProbe;
 use sysdhardener_core::ProcessOutcome;
-use sysdhardener_core::RestrictAddressFamilies;
 
-use crate::app::{analyze_observed_fixture, classify_analysis_error, finalize_summary};
+use crate::app::{classify_analysis_error, finalize_summary};
 use crate::sinks_select::SinkSelection;
 use crate::tracing_init::Verbosity;
 
@@ -55,6 +55,24 @@ pub struct BpfObserveArgs {
         help = "Capture window in milliseconds (default: 10000)."
     )]
     pub duration_ms: u64,
+
+    /// Maximum live events retained in memory.
+    #[arg(
+        long = "max-events",
+        value_name = "N",
+        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_EVENTS,
+        help = "Maximum live events retained in memory."
+    )]
+    pub max_events: usize,
+
+    /// Maximum estimated live bytes retained in memory.
+    #[arg(
+        long = "max-bytes",
+        value_name = "N",
+        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_BYTES,
+        help = "Maximum estimated live bytes retained in memory."
+    )]
+    pub max_bytes: usize,
 
     /// Output directory for the default file sinks.
     #[arg(
@@ -179,50 +197,59 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         }
     };
 
-    let sock_events = match sysdhardener_bpf_loader::observe_cgroup_events(
+    let batch = match sysdhardener_bpf_loader::observe_cgroup_events_bounded(
         &object_bytes,
         &cgroup_file,
         args.duration_ms,
+        args.max_events,
     ) {
-        Ok(events) => events,
+        Ok(batch) => batch,
         Err(error) => {
             return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
                 context: format!("bpf observer failed: {error}"),
             });
         }
     };
-    tracing::info!(
-        target: "sysdhardener.cli",
-        captured_events = sock_events.len(),
-        "eBPF observation complete"
-    );
-
     let normalized_cgroup = sysdhardener_core::normalize_path(&args.cgroup);
     let cgroup_str = normalized_cgroup.to_str().map(|s| {
         let trimmed = s.trim_end_matches('/');
         if trimmed.is_empty() { "/" } else { trimmed }
     });
     let observed =
-        sysdhardener_bpf_loader::sock_events_to_observed_with_cgroup(&sock_events, cgroup_str);
-    let fixture = sysdhardener_core::Fixture::from_events(observed);
-    let visibility = ProcStatusCapabilityProbe.visibility();
-    let compatibility = RestrictAddressFamilies::record();
-    let host_version = sysdhardener_core::probe_host_systemd_version();
-    if let Some(host) = host_version {
-        tracing::info!(
-            target: "sysdhardener.cli",
-            host_systemd = host.major,
-            "host systemd version resolved; gating directives"
-        );
+        sysdhardener_bpf_loader::sock_events_to_observed_with_cgroup(&batch.events, cgroup_str);
+    let mut buffer = BoundedEventBuffer::new(CaptureLimits::from_millis(
+        args.max_events,
+        args.max_bytes,
+        args.duration_ms,
+    ));
+    for event in observed {
+        buffer.push(event);
     }
-    // The eBPF cgroup hook delivers every sockaddr stop, so there are
-    // no undelivered-syscall gaps (unlike the ptrace observer).
-    let summary = match analyze_observed_fixture(
+    let captured = buffer.finish();
+    let stats = captured.stats;
+    let dropped_events = batch.dropped_events.saturating_add(stats.dropped_events());
+    let truncated = batch.limit_hit.is_some() || stats.limit_hit().is_some();
+    tracing::info!(
+        target: "sysdhardener.cli",
+        captured_events = captured.events.len(),
+        dropped_events,
+        capture_limit = ?batch.limit_hit,
+        "eBPF observation complete"
+    );
+    let coverage = if truncated {
+        CoverageQuality::Degraded
+    } else {
+        CoverageQuality::Complete
+    };
+    let fixture = sysdhardener_core::Fixture::from_observation(
+        captured.events,
+        coverage,
+        dropped_events,
+        truncated,
+    );
+    let summary = match crate::live_capture::analyze(
         &fixture,
-        visibility,
-        &compatibility,
         args.max_trace_events,
-        host_version,
         &[],
         EvidenceContext::cgroup_observed(),
     ) {

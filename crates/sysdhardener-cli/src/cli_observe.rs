@@ -68,6 +68,24 @@ pub struct AttachArgs {
     )]
     pub duration_ms: Option<u64>,
 
+    /// Maximum live events retained in memory.
+    #[arg(
+        long = "max-events",
+        value_name = "N",
+        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_EVENTS,
+        help = "Maximum live events retained in memory."
+    )]
+    pub max_events: usize,
+
+    /// Maximum estimated live bytes retained in memory.
+    #[arg(
+        long = "max-bytes",
+        value_name = "N",
+        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_BYTES,
+        help = "Maximum estimated live bytes retained in memory."
+    )]
+    pub max_bytes: usize,
+
     /// Cap on raw event TRACE lines (0 disables).
     #[arg(
         long = "max-trace-events",
@@ -189,6 +207,33 @@ pub struct ObserveArgs {
         default_value_t = false
     )]
     pub show_pids: bool,
+
+    /// Observation duration in milliseconds (0 disables the limit).
+    #[arg(
+        long = "duration-ms",
+        value_name = "MS",
+        default_value_t = 300_000,
+        help = "Observation duration in milliseconds (0 disables the limit)."
+    )]
+    pub duration_ms: u64,
+
+    /// Maximum live events retained in memory.
+    #[arg(
+        long = "max-events",
+        value_name = "N",
+        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_EVENTS,
+        help = "Maximum live events retained in memory."
+    )]
+    pub max_events: usize,
+
+    /// Maximum estimated live bytes retained in memory.
+    #[arg(
+        long = "max-bytes",
+        value_name = "N",
+        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_BYTES,
+        help = "Maximum estimated live bytes retained in memory."
+    )]
+    pub max_bytes: usize,
 
     /// Cap on raw event TRACE lines (0 disables).
     #[arg(

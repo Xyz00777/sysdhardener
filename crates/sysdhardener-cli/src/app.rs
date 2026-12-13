@@ -29,9 +29,11 @@
 
 use std::path::Path;
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 
 use sysdhardener_core::AnalysisInput;
 use sysdhardener_core::CapabilityProbe;
+use sysdhardener_core::CaptureLimits;
 use sysdhardener_core::CompatibilityRecord;
 use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::Fixture;
@@ -45,7 +47,7 @@ use sysdhardener_core::attempt_all_sinks;
 use sysdhardener_core::exit_code_to_u8;
 use sysdhardener_core::run_analysis_from_fixture_with_context;
 use sysdhardener_core::usage_exit_code;
-use sysdhardener_observer::observe_pid_with_duration;
+use sysdhardener_observer::observe_pid_with_limits;
 
 use crate::cli::AnalyzeFixtureArgs;
 use crate::cli::AttachArgs;
@@ -105,7 +107,9 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     let mut command = Command::new(program);
     command.args(rest);
 
-    let observation = match sysdhardener_observer::observe_command_with_status(&mut command) {
+    let limits = CaptureLimits::from_millis(args.max_events, args.max_bytes, args.duration_ms);
+    let observation = match sysdhardener_observer::observe_command_with_limits(&mut command, limits)
+    {
         Ok(observation) => observation,
         Err(error) => {
             return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
@@ -115,33 +119,19 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     };
     crate::target_status::report(observation.target_status());
     let target_status = crate::target_status::report_target(observation.target_status());
+    let stats = observation.stats();
     let events = observation.into_events();
     tracing::info!(
         target: "sysdhardener.cli",
         captured_events = events.len(),
+        dropped_events = stats.dropped_events(),
+        capture_limit = ?stats.limit_hit(),
         "live observation complete"
     );
-
-    let fixture = sysdhardener_core::Fixture::from_events(events);
-    let visibility = ProcStatusCapabilityProbe.visibility();
-    let compatibility = RestrictAddressFamilies::record();
-    // Resolve the host systemd version first so the analysis can gate
-    // each finding systemd_compatibility tri-state.
-    // Probe is best-effort; `None` keeps every directive (conservative).
-    let host_version = sysdhardener_core::probe_host_systemd_version();
-    if let Some(host) = host_version {
-        tracing::info!(
-            target: "sysdhardener.cli",
-            host_systemd = host.major,
-            "host systemd version resolved; gating directives"
-        );
-    }
-    let summary = match analyze_observed_fixture(
+    let fixture = crate::live_capture::ptrace_fixture(events, stats, false);
+    let summary = match crate::live_capture::analyze(
         &fixture,
-        visibility,
-        &compatibility,
         args.max_trace_events,
-        host_version,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
         EvidenceContext::live_observed().with_target_outcome(target_status),
     ) {
@@ -163,38 +153,31 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
         });
     };
 
-    let events = match observe_pid_with_duration(pid, args.duration_ms) {
-        Ok(events) => events,
+    let duration = args.duration_ms.map(Duration::from_millis);
+    let limits = CaptureLimits::new(args.max_events, args.max_bytes, duration);
+    let observation = match observe_pid_with_limits(pid, limits) {
+        Ok(observation) => observation,
         Err(error) => {
             return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
                 context: format!("attach failed: {error}"),
             });
         }
     };
+    let stats = observation.stats();
+    let events = observation.into_events();
     tracing::info!(
         target: "sysdhardener.cli",
         attached_pid = pid,
         captured_events = events.len(),
+        dropped_events = stats.dropped_events(),
+        capture_limit = ?stats.limit_hit(),
         "independent observation complete"
     );
 
-    let fixture = sysdhardener_core::Fixture::from_events(events);
-    let visibility = ProcStatusCapabilityProbe.visibility();
-    let compatibility = RestrictAddressFamilies::record();
-    let host_version = sysdhardener_core::probe_host_systemd_version();
-    if let Some(host) = host_version {
-        tracing::info!(
-            target: "sysdhardener.cli",
-            host_systemd = host.major,
-            "host systemd version resolved; gating directives"
-        );
-    }
-    let summary = match analyze_observed_fixture(
+    let fixture = crate::live_capture::ptrace_fixture(events, stats, true);
+    let summary = match crate::live_capture::analyze(
         &fixture,
-        visibility,
-        &compatibility,
         args.max_trace_events,
-        host_version,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
         EvidenceContext::attach_observed(),
     ) {

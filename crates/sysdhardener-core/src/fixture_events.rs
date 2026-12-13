@@ -32,6 +32,19 @@ impl Fixture {
     /// that is the engine's composition with visibility).
     #[must_use]
     pub fn from_events(events: Vec<ObservedEvent>) -> Self {
+        Self::from_observation(events, CoverageQuality::Unknown, 0, false)
+    }
+
+    /// Build a fixture from live observation accounting. The observer
+    /// supplies coverage, dropped-event counts, and whether a capture
+    /// budget truncated the window.
+    #[must_use]
+    pub fn from_observation(
+        events: Vec<ObservedEvent>,
+        coverage: CoverageQuality,
+        dropped_events: u32,
+        truncated: bool,
+    ) -> Self {
         let first: i64 = events
             .iter()
             .map(ObservedEvent::timestamp_unix_ms)
@@ -48,9 +61,10 @@ impl Fixture {
             id: "live-observer".to_owned(),
             first_timestamp: FixtureTimestamp::from_raw_checked(first),
             last_timestamp: FixtureTimestamp::from_raw_checked(last),
-            coverage: CoverageQuality::Unknown,
+            coverage,
             seen_events: seen,
-            dropped_events: 0,
+            dropped_events,
+            truncated,
             events,
         }
     }

@@ -248,6 +248,7 @@ pub fn derive_filesystem_findings_with_host(
         EventLoss {
             seen_events: 0,
             dropped_events: 0,
+            truncated: false,
         },
         host,
     )

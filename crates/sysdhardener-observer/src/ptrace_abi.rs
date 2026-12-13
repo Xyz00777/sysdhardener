@@ -66,8 +66,8 @@ pub(super) fn handle_exit(
     pid: libc::pid_t,
     regs: &SyscallRegs,
     pending: Option<PendingSyscall>,
-    events: &mut Vec<ObservedEvent>,
-) -> Option<PendingSyscall> {
+    index: usize,
+) -> Option<ObservedEvent> {
     let retval: i64 = regs.retval();
     if let Some(pending) = pending {
         let family: Option<AddressFamily> = pending.family.or_else(|| {
@@ -81,9 +81,8 @@ pub(super) fn handle_exit(
         });
         let now_ms: i64 = now_unix_ms();
         let cgroup: Option<String> = read_tracee_cgroup(pid);
-        let index: usize = events.len();
         let fs_ref = pending.fs_info.as_ref().map(|(p, w)| (p.as_str(), *w));
-        events.push(decode_syscall_indexed_fs(
+        return Some(decode_syscall_indexed_fs(
             pending.syscall,
             family,
             retval,
@@ -217,7 +216,6 @@ mod tests {
             raw.regs[1] = 0xdead_beef;
         }
         let regs = SyscallRegs::from_raw(raw);
-        let mut events = Vec::new();
         let pending = Some(PendingSyscall {
             syscall: SyscallNumber::Accept,
             family: None,
@@ -226,10 +224,8 @@ mod tests {
             fs_info: None,
         });
 
-        let pending_after = handle_exit(1, &regs, pending, &mut events);
-        assert!(pending_after.is_none());
-        assert_eq!(events.len(), 1);
-        let event = events.first().expect("event exists");
+        let event = handle_exit(1, &regs, pending, 0).expect("event exists");
+        assert!(handle_exit(1, &regs, None, 1).is_none());
         assert_eq!(event.address_family(), AddressFamily::Other("unknown"));
         assert_eq!(event.outcome(), sysdhardener_core::EventOutcome::Error);
     }

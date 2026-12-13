@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use std::process::Command;
 use std::sync::atomic::Ordering;
 
-use sysdhardener_core::ObservedEvent;
+use sysdhardener_core::{BoundedEventBuffer, CaptureLimits, ObservedEvent};
 
 use crate::ptrace_abi::{capture_entry, handle_exit, read_regs};
 use crate::signal::{
@@ -123,13 +123,29 @@ pub fn observe_command(command: &mut Command) -> Result<Vec<ObservedEvent>, Obse
 pub fn observe_command_with_status(
     command: &mut Command,
 ) -> Result<ObservationResult, ObserveError> {
+    observe_command_with_limits(command, CaptureLimits::default())
+}
+
+/// Spawn `command` and capture process-tree events under explicit
+/// event, byte, and duration limits.
+///
+/// # Errors
+/// Returns [`ObserveError`] when spawning or tracing fails.
+pub fn observe_command_with_limits(
+    command: &mut Command,
+    limits: CaptureLimits,
+) -> Result<ObservationResult, ObserveError> {
     let _guard = OBSERVE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sig_guard = install_forward_handlers();
     let pid = spawn_tracee(command)?;
-    let capture = run_trace_loop(&[pid], TraceMode::Spawn, None)?;
-    Ok(ObservationResult::new(capture.events, capture.main_status))
+    let capture = run_trace_loop(&[pid], TraceMode::Spawn, limits)?;
+    Ok(ObservationResult::new(
+        capture.events,
+        capture.main_status,
+        capture.stats,
+    ))
 }
 
 /// The main wait loop: drive every tracee until the process tree is
@@ -146,25 +162,33 @@ impl Drop for TraceLoopGuard<'_> {
     }
 }
 
-fn init_deadline(ms: Option<u64>) -> Result<Option<std::time::Instant>, ObserveError> {
-    ms.map(|d| {
-        arm_timer(d);
-        std::time::Instant::now()
-            .checked_add(std::time::Duration::from_millis(d))
-            .ok_or_else(|| ObserveError::Wait("duration overflow".to_owned()))
-    })
-    .transpose()
+fn init_deadline(
+    duration: Option<std::time::Duration>,
+) -> Result<Option<std::time::Instant>, ObserveError> {
+    duration
+        .map(|d| {
+            let ms: u64 = u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+            arm_timer(ms);
+            std::time::Instant::now()
+                .checked_add(d)
+                .ok_or_else(|| ObserveError::Wait("duration overflow".to_owned()))
+        })
+        .transpose()
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "the ptrace wait loop is one state machine; extracting branches obscures the stop transitions"
+)]
 pub(super) fn run_trace_loop(
     initial_pids: &[libc::pid_t],
     mode: TraceMode,
-    duration_ms: Option<u64>,
+    limits: CaptureLimits,
 ) -> Result<TraceCapture, ObserveError> {
-    let deadline = init_deadline(duration_ms)?;
+    let deadline = init_deadline(limits.duration())?;
     let main_pid = initial_pids.first().copied().unwrap_or(0);
     // Parent: drive the trace loop over the whole process tree.
-    let mut events: Vec<ObservedEvent> = Vec::new();
+    let mut events = BoundedEventBuffer::new(limits);
     let mut main_status = TargetStatus::Unknown;
     let mut tracees: HashMap<libc::pid_t, TraceeState> = initial_pids
         .iter()
@@ -178,6 +202,7 @@ pub(super) fn run_trace_loop(
     loop {
         if let Some(dl) = deadline {
             if std::time::Instant::now() >= dl || alarm_fired() {
+                events.note_duration_limit();
                 break;
             }
         }
@@ -281,7 +306,10 @@ pub(super) fn run_trace_loop(
                 state.pending = capture_entry(waited, &regs);
             } else {
                 state.in_syscall = false;
-                state.pending = handle_exit(waited, &regs, state.pending.take(), &mut events);
+                let index: usize = usize::try_from(events.seen_events()).unwrap_or(usize::MAX);
+                if let Some(event) = handle_exit(waited, &regs, state.pending.take(), index) {
+                    events.push(event);
+                }
             }
             resume(waited, state, 0);
         } else {
@@ -291,8 +319,10 @@ pub(super) fn run_trace_loop(
         }
     }
 
+    let captured = events.finish();
     Ok(TraceCapture {
-        events,
+        events: captured.events,
         main_status,
+        stats: captured.stats,
     })
 }

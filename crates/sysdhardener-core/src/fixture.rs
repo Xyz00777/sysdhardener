@@ -132,6 +132,7 @@ pub struct Fixture {
     pub(crate) coverage: CoverageQuality,
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
+    pub(crate) truncated: bool,
     pub(crate) events: Vec<ObservedEvent>,
 }
 
@@ -181,6 +182,12 @@ impl Fixture {
     #[must_use]
     pub const fn dropped_events(&self) -> u32 {
         self.dropped_events
+    }
+
+    /// Whether a capture budget truncated the observation window.
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
     }
 
     /// Events carried on the envelope, in wire order.
@@ -239,6 +246,7 @@ pub fn parse_fixture_v1(bytes: &[u8]) -> Result<Fixture, Error> {
         coverage,
         seen_events: wire.seen_events,
         dropped_events: wire.dropped_events,
+        truncated: false,
         events,
     })
 }

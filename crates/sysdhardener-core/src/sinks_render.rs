@@ -62,9 +62,10 @@ const fn render_provisional(status: ProvisionalStatus) -> &'static str {
 
 fn render_event_loss(loss: EventLoss) -> String {
     format!(
-        "seen_events={} dropped_events={}",
+        "seen_events={} dropped_events={} truncated={}",
         loss.seen_events(),
-        loss.dropped_events()
+        loss.dropped_events(),
+        loss.truncated()
     )
 }
 

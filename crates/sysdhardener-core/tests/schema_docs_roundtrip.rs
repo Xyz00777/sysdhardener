@@ -140,7 +140,11 @@ fn real_report_json_keys_match_parsed_source_fields() {
         .expect("event_loss object");
     assert_eq!(
         sorted(event_loss.keys().map(ToString::to_string).collect()),
-        vec!["dropped_events".to_owned(), "seen_events".to_owned()],
+        vec![
+            "dropped_events".to_owned(),
+            "seen_events".to_owned(),
+            "truncated".to_owned(),
+        ],
         "event_loss must carry exactly the EventLoss struct fields"
     );
 

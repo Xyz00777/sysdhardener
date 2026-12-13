@@ -60,6 +60,7 @@ pub const fn finding_synthetic_for_test(
         event_loss: EventLoss {
             seen_events: 0,
             dropped_events: 0,
+            truncated: false,
         },
         contradiction_conditions,
         compatibility_risk,

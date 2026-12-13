@@ -23,6 +23,7 @@ pub(crate) fn assess_evidence(
     gate_actionable_output(EvidenceSignals {
         coverage: finding.coverage(),
         dropped_events: fixture.dropped_events(),
+        truncated: fixture.truncated(),
         unknown_address_family,
         has_capability_evidence,
         has_filesystem_evidence,

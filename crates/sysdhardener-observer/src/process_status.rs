@@ -31,21 +31,25 @@ impl TargetStatus {
 pub struct ObservationResult {
     events: Vec<sysdhardener_core::ObservedEvent>,
     target_status: TargetStatus,
+    stats: sysdhardener_core::CaptureStats,
 }
 
 pub(super) struct TraceCapture {
     pub(super) events: Vec<sysdhardener_core::ObservedEvent>,
     pub(super) main_status: TargetStatus,
+    pub(super) stats: sysdhardener_core::CaptureStats,
 }
 
 impl ObservationResult {
     pub(super) const fn new(
         events: Vec<sysdhardener_core::ObservedEvent>,
         target_status: TargetStatus,
+        stats: sysdhardener_core::CaptureStats,
     ) -> Self {
         Self {
             events,
             target_status,
+            stats,
         }
     }
 
@@ -60,6 +64,12 @@ impl ObservationResult {
     #[must_use]
     pub const fn target_status(&self) -> TargetStatus {
         self.target_status
+    }
+
+    /// Retention accounting for the capture.
+    #[must_use]
+    pub const fn stats(&self) -> sysdhardener_core::CaptureStats {
+        self.stats
     }
 
     /// Consume the result and return its captured events.

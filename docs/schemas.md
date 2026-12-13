@@ -47,7 +47,7 @@ The JSON report is output-only and is written with `--json`. This build emits
 | `execution_context` | enum string | yes | How the evidence was acquired. |
 | `evidence_sufficient` | boolean | yes | Whether the run may emit actionable settings. |
 | `target_status` | tagged object | yes | Final status of the observed target. |
-| `event_loss` | object | yes | Captured and dropped event counts for the run. |
+| `event_loss` | object | yes | Captured and dropped event counts, plus capture truncation. |
 | `coverage` | array | yes | Per-domain evidence coverage. |
 | `findings` | array | yes | Provisional findings. |
 | `host_systemd_version` | integer or null | no | Detected host major version, if available. |
@@ -70,7 +70,7 @@ The JSON report is output-only and is written with `--json`. This build emits
 | `recommended_value` | string or null | no | Explicit recommended setting value for value directives. |
 | `provisional` | enum string | yes | Always `provisional`. |
 | `coverage` | enum string | yes | `complete`, `degraded`, or `unknown`. |
-| `event_loss` | object | yes | `seen_events` and `dropped_events`. |
+| `event_loss` | object | yes | `seen_events`, `dropped_events`, and `truncated`. |
 | `contradiction_conditions` | array | yes | Typed contradiction conditions. |
 | `compatibility_risk` | object | yes | Support, verification, and source reference. |
 | `validation_procedure` | enum string | yes | `confirm_no_out_of_set_use`. |
@@ -81,8 +81,9 @@ The JSON report is output-only and is written with `--json`. This build emits
 
 | Field (wire) | Type | Required | Description |
 | --- | --- | --- | --- |
-| `seen_events` | integer | yes | Events captured in the observation window. |
-| `dropped_events` | integer | yes | Events reported as dropped. |
+| `seen_events` | integer | yes | Events retained in the observation window. |
+| `dropped_events` | integer | yes | Events reported as dropped; a live budget may make this larger than `seen_events`. |
+| `truncated` | boolean | yes | A capture budget truncated the observation window. |
 
 | Field (wire) | Type | Required | Description |
 | --- | --- | --- | --- |

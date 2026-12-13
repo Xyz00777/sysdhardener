@@ -162,7 +162,7 @@ You can build and test directly with standard Rust tooling:
 ```sh
 cargo build --release
 cargo test
-./scripts/ci.sh   # Runs the full 7-gate CI verification suite
+./scripts/ci.sh   # Runs the full 8-gate CI verification suite
 ```
 
 For coding standards, architectural invariants (including the 250 pure-LOC ceiling), and development guidelines, see [`CONTRIBUTING.md`](CONTRIBUTING.md).

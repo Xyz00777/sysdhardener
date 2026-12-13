@@ -15,6 +15,7 @@ const fn complete_signals() -> EvidenceSignals {
     EvidenceSignals {
         coverage: CoverageQuality::Complete,
         dropped_events: 0,
+        truncated: false,
         unknown_address_family: false,
         has_capability_evidence: false,
         has_filesystem_evidence: false,
@@ -64,6 +65,15 @@ fn missing_target_status_withholds_output() {
 fn event_loss_withholds_output() {
     let mut signals = complete_signals();
     signals.dropped_events = 1;
+    let gate = gate_actionable_output(signals);
+    assert!(!gate.is_actionable());
+    assert!(!gate.domain_is_sufficient(EvidenceDomain::EventLoss));
+}
+
+#[test]
+fn capture_truncation_withholds_output() {
+    let mut signals = complete_signals();
+    signals.truncated = true;
     let gate = gate_actionable_output(signals);
     assert!(!gate.is_actionable());
     assert!(!gate.domain_is_sufficient(EvidenceDomain::EventLoss));

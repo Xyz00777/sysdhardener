@@ -102,6 +102,7 @@ pub enum ContradictionCondition {
 pub struct EventLoss {
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
+    pub(crate) truncated: bool,
 }
 
 impl EventLoss {
@@ -109,6 +110,19 @@ impl EventLoss {
         Self {
             seen_events,
             dropped_events,
+            truncated: false,
+        }
+    }
+
+    pub(crate) const fn from_observation(
+        seen_events: u32,
+        dropped_events: u32,
+        truncated: bool,
+    ) -> Self {
+        Self {
+            seen_events,
+            dropped_events,
+            truncated,
         }
     }
 
@@ -124,10 +138,16 @@ impl EventLoss {
         self.dropped_events
     }
 
-    /// Whether any event loss was declared.
+    /// Whether a capture budget truncated the observation window.
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Whether any event loss or capture truncation was declared.
     #[must_use]
     pub const fn has_loss(&self) -> bool {
-        self.dropped_events > 0
+        self.dropped_events > 0 || self.truncated
     }
 }
 
@@ -305,6 +325,7 @@ pub fn recommend_restrict_address_families(
         event_loss: EventLoss {
             seen_events: bundle.seen_events(),
             dropped_events: bundle.dropped_events(),
+            truncated: false,
         },
         contradiction_conditions,
         compatibility_risk,

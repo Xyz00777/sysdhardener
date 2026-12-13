@@ -183,16 +183,8 @@ pub fn run_analysis_from_fixture_with_context(
 ) -> Result<OutputSummary, Error> {
     let bundle = aggregate_evidence(fixture, raw_event_log_limit)?;
     let mut finding = derive_candidate(&bundle, visibility, compatibility)?;
-    // The capability recommendation is only meaningful when the
-    // observer actually captured capability evidence. Fixture input
-    // (and live runs with no capability syscalls) must not produce a
-    // "drop every capability" candidate.
-    let capability_events: Vec<ObservedEvent> = fixture
-        .events()
-        .iter()
-        .filter(|e| crate::capability::is_capability_event(e))
-        .cloned()
-        .collect();
+    finding.event_loss.truncated = fixture.truncated();
+    let capability_events: Vec<ObservedEvent> = capability_events(fixture);
     let mut capability_finding = crate::finding::recommend_capability_bounding_set_finding(
         &capability_events,
         finding.coverage(),
@@ -260,7 +252,11 @@ pub fn run_analysis_from_fixture_with_context(
     }
     let observed_pids = fixture.observed_pids();
     let observed_cgroups = fixture.observed_cgroups();
-    let event_loss = EventLoss::from_counts(fixture.seen_events(), fixture.dropped_events());
+    let event_loss = EventLoss::from_observation(
+        fixture.seen_events(),
+        fixture.dropped_events(),
+        fixture.truncated(),
+    );
     let report_bytes = serialize_output(
         &findings,
         host,
@@ -283,6 +279,15 @@ pub fn run_analysis_from_fixture_with_context(
         known_gaps: known_gaps.to_vec(),
         observed_cgroups,
     })
+}
+
+fn capability_events(fixture: &Fixture) -> Vec<ObservedEvent> {
+    fixture
+        .events()
+        .iter()
+        .filter(|event| crate::capability::is_capability_event(event))
+        .cloned()
+        .collect()
 }
 
 fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {

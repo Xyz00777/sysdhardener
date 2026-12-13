@@ -23,6 +23,7 @@ use serde::Serialize;
 use crate::aggregate::{AddressFamilyAggregate, AddressFamilyBundle};
 use crate::compatibility::{CompatibilityRecord, validate_compatibility};
 use crate::error::Error;
+use crate::evidence::EvidenceDomain;
 use crate::finding::Finding;
 use crate::fixture::{AddressFamily, CoverageQuality, EventOutcome};
 use crate::ports::{Capability, combine_visibility};
@@ -273,6 +274,12 @@ pub fn recommend_restrict_address_families(
         verification: compatibility.verification_status(),
         source_ref: compatibility.source_ref().clone(),
     };
+    let unknown_address_family = bundle
+        .entries()
+        .any(|entry| matches!(entry.family(), AddressFamily::Other(tag) if tag != "capability"));
+    let evidence_sufficient = coverage == CoverageQuality::Complete
+        && bundle.dropped_events() == 0
+        && !unknown_address_family;
 
     Ok(Finding {
         directive: "RestrictAddressFamilies",
@@ -282,6 +289,8 @@ pub fn recommend_restrict_address_families(
         not_observed_families: not_observed,
         recommended_capabilities: Vec::new(),
         host_supported: true,
+        evidence_domain: EvidenceDomain::AddressFamilies,
+        evidence_sufficient,
         recommended_value: None,
         provisional: ProvisionalStatus::Provisional,
 

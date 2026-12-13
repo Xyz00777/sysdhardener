@@ -1,0 +1,141 @@
+//! The single actionable-output gate.
+//!
+//! Findings, projections, and sinks consume the recorded decision; they do
+//! not independently decide whether evidence is sufficient.
+
+use crate::evidence::{ActionableOutput, CoverageState, EvidenceDomain, EvidenceDomainStatus};
+use crate::fixture::CoverageQuality;
+
+/// Inputs to the central actionable-output gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EvidenceSignals {
+    /// Effective observation coverage (visibility composed with wire coverage).
+    pub coverage: CoverageQuality,
+    /// Declared dropped events.
+    pub dropped_events: u32,
+    /// Whether an address family outside the modeled set was observed.
+    pub unknown_address_family: bool,
+    /// Whether capability evidence was present.
+    pub has_capability_evidence: bool,
+    /// Whether filesystem evidence was present.
+    pub has_filesystem_evidence: bool,
+    /// Coverage of the observed process tree.
+    pub process_tree: CoverageState,
+    /// Final target-status evidence.
+    pub target_status: CoverageState,
+}
+
+const fn coverage_detail(coverage: CoverageQuality) -> &'static str {
+    match coverage {
+        CoverageQuality::Complete => "observation coverage complete",
+        CoverageQuality::Degraded => "observation coverage degraded",
+        CoverageQuality::Unknown => "observation coverage unknown",
+    }
+}
+
+const fn optional_domain(
+    domain: EvidenceDomain,
+    present: bool,
+    coverage: CoverageQuality,
+) -> EvidenceDomainStatus {
+    if present {
+        EvidenceDomainStatus::new(
+            domain,
+            CoverageState::from_coverage(coverage),
+            coverage_detail(coverage),
+        )
+    } else {
+        EvidenceDomainStatus::new(
+            domain,
+            CoverageState::NotApplicable,
+            "no directive from this domain was emitted",
+        )
+    }
+}
+
+const fn address_domain(signals: EvidenceSignals) -> EvidenceDomainStatus {
+    if signals.unknown_address_family {
+        EvidenceDomainStatus::new(
+            EvidenceDomain::AddressFamilies,
+            CoverageState::Partial,
+            "an address family outside the modeled set was observed",
+        )
+    } else {
+        EvidenceDomainStatus::new(
+            EvidenceDomain::AddressFamilies,
+            CoverageState::from_coverage(signals.coverage),
+            coverage_detail(signals.coverage),
+        )
+    }
+}
+
+const fn event_loss_domain(dropped_events: u32) -> EvidenceDomainStatus {
+    if dropped_events > 0 {
+        EvidenceDomainStatus::new(
+            EvidenceDomain::EventLoss,
+            CoverageState::Partial,
+            "events were dropped during observation",
+        )
+    } else {
+        EvidenceDomainStatus::new(
+            EvidenceDomain::EventLoss,
+            CoverageState::Complete,
+            "no events were reported dropped",
+        )
+    }
+}
+
+const fn process_tree_detail(state: CoverageState) -> &'static str {
+    match state {
+        CoverageState::Complete => "process-tree observation complete",
+        CoverageState::Partial => "process-tree observation incomplete",
+        CoverageState::Unknown => "process-tree coverage unknown",
+        CoverageState::Missing => "process-tree evidence missing",
+        CoverageState::NotApplicable => "no live process tree applies",
+    }
+}
+
+const fn target_status_detail(state: CoverageState) -> &'static str {
+    match state {
+        CoverageState::Complete => "target status observed",
+        CoverageState::Partial => "target status incomplete",
+        CoverageState::Unknown => "target status unknown",
+        CoverageState::Missing => "target status missing",
+        CoverageState::NotApplicable => "no spawned target applies",
+    }
+}
+
+/// Decide whether actionable configuration output is permitted.
+///
+/// The analysis seam applies the returned per-domain sufficiency to every
+/// finding and replaces actionable settings with the warning-only view when
+/// this result is not actionable.
+#[must_use]
+pub fn gate_actionable_output(signals: EvidenceSignals) -> ActionableOutput {
+    let domains = vec![
+        address_domain(signals),
+        optional_domain(
+            EvidenceDomain::Capabilities,
+            signals.has_capability_evidence,
+            signals.coverage,
+        ),
+        optional_domain(
+            EvidenceDomain::Filesystem,
+            signals.has_filesystem_evidence,
+            signals.coverage,
+        ),
+        EvidenceDomainStatus::new(
+            EvidenceDomain::ProcessTree,
+            signals.process_tree,
+            process_tree_detail(signals.process_tree),
+        ),
+        EvidenceDomainStatus::new(
+            EvidenceDomain::TargetStatus,
+            signals.target_status,
+            target_status_detail(signals.target_status),
+        ),
+        event_loss_domain(signals.dropped_events),
+    ];
+    let actionable = domains.iter().all(|status| status.state().is_sufficient());
+    ActionableOutput::new(actionable, domains)
+}

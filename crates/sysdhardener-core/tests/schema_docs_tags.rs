@@ -15,8 +15,8 @@
 
 use serde::Serialize;
 use sysdhardener_core::{
-    AddressFamily, ContradictionCondition, CoverageQuality, EventOutcome, FindingBasis,
-    ProvisionalStatus, SupportStatus, ValidationProcedure, VerificationStatus,
+    AddressFamily, ContradictionCondition, CoverageQuality, EventOutcome, EvidenceDomain,
+    FindingBasis, ProvisionalStatus, SupportStatus, ValidationProcedure, VerificationStatus,
 };
 
 const SCHEMAS_DOC: &str = include_str!("../../../docs/schemas.md");
@@ -162,8 +162,8 @@ fn report_doc_tag_table_matches_serde_tags() {
     let rows: Vec<(&str, Vec<&str>)> = tag_table(report_doc);
     assert_eq!(
         rows.len(),
-        8,
-        "report doc must table exactly eight tag fields"
+        9,
+        "report doc must table exactly nine tag fields"
     );
     for (field, tags) in rows {
         let expected: Vec<String> = match field {
@@ -173,6 +173,14 @@ fn report_doc_tag_table_matches_serde_tags() {
                 CoverageQuality::Complete,
                 CoverageQuality::Degraded,
                 CoverageQuality::Unknown,
+            ]),
+            "evidence_domain" => unit_tags(&[
+                EvidenceDomain::AddressFamilies,
+                EvidenceDomain::Capabilities,
+                EvidenceDomain::Filesystem,
+                EvidenceDomain::ProcessTree,
+                EvidenceDomain::TargetStatus,
+                EvidenceDomain::EventLoss,
             ]),
             "support" => unit_tags(&[SupportStatus::Supported, SupportStatus::Unknown]),
             "verification" => unit_tags(&[

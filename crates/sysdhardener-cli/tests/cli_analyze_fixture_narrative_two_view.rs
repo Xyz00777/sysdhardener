@@ -33,10 +33,10 @@ fn default_invocation<'a>(fixture: &'a OsStr, output_dir: &'a OsStr) -> Vec<&'a 
 }
 
 #[test]
-fn default_two_view_output_writes_detailed_and_concise_files() {
+fn default_two_view_output_writes_detailed_and_withholds_incomplete_concise() {
     let dir = unique_tempdir("narrative-two-view");
     let outcome = run_bin(&default_invocation(
-        fixture_path("happy.json").as_os_str(),
+        fixture_path("degraded.json").as_os_str(),
         dir.path().as_os_str(),
     ));
     assert_eq!(outcome.code, Some(0), "stderr: {}", outcome.stderr);
@@ -51,24 +51,28 @@ fn default_two_view_output_writes_detailed_and_concise_files() {
         detailed.contains("provisional: provisional"),
         "detailed view must carry the provisional machine label, got: {detailed}"
     );
+    assert!(
+        detailed.contains("evidence_sufficient: false"),
+        "detailed view must record the withheld sufficiency, got: {detailed}"
+    );
+    assert!(
+        outcome.stderr.contains("actionable configuration withheld"),
+        "stderr must explain the refusal, got: {}",
+        outcome.stderr
+    );
 
     let concise = std::fs::read_to_string(dir.path().join("hardening.conf"))
         .expect("hardening.conf readable");
     let mut lines = concise.lines();
     let warning = lines.next().expect("concise view must have a warning line");
-    let setting = lines.next().expect("concise view must have a setting line");
     assert_eq!(
         lines.next(),
         None,
-        "concise view must be exactly warning + one setting, got: {concise}"
+        "incomplete evidence must leave only the warning, got: {concise}"
     );
     assert!(
         warning.starts_with("# WARNING:"),
         "concise line 1 is the warning line, got: {concise}"
-    );
-    assert!(
-        setting.starts_with("RestrictAddressFamilies="),
-        "concise line 2 is the setting line, got: {concise}"
     );
     assert_eq!(
         dir_entries(dir.path()),

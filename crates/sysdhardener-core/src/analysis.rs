@@ -25,16 +25,18 @@
 //! report output is byte-identical at every level.
 
 use crate::aggregate::{AddressFamilyBundle, aggregate_address_family_evidence};
+use crate::analysis_evidence::{apply_actionability, assess_evidence, warn_if_withheld};
+use crate::analysis_output::{phase_failed, project_outputs, serialize_output};
 use crate::compatibility::CompatibilityRecord;
 use crate::error::Error;
+use crate::evidence::{ActionableOutput, EvidenceContext};
 use crate::finding::Finding;
 use crate::fixture::{CoverageQuality, Fixture, parse_fixture_v1};
 use crate::logging::RawEventLog;
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
-use crate::projection::{ConciseProjection, DetailedProjection, project_concise, project_detailed};
+use crate::projection::{ConciseProjection, DetailedProjection};
 use crate::recommendation::recommend_restrict_address_families;
-use crate::report::{Report, serialize_report_v1};
 
 /// Default cap for raw-event TRACE lines per run.
 ///
@@ -77,8 +79,11 @@ pub struct OutputSummary {
     pub findings: Vec<Finding>,
     /// Detailed view derived from the findings.
     pub detailed: DetailedProjection,
-    /// Concise view (warning line + setting lines).
+    /// Concise view (warning line + setting lines). When the evidence
+    /// gate withholds actionable output, this contains only the warning.
     pub concise: ConciseProjection,
+    /// The central evidence-sufficiency decision for this run.
+    pub actionability: ActionableOutput,
     /// Serialized v1 report envelope bytes.
     pub report_bytes: Vec<u8>,
     /// The pids of the processes that produced the observed events,
@@ -140,6 +145,40 @@ pub fn run_analysis_from_fixture(
     raw_event_log_limit: usize,
     host: Option<crate::systemd_version::SystemdVersion>,
     known_gaps: &[&'static str],
+) -> Result<OutputSummary, Error> {
+    run_analysis_from_fixture_with_context(
+        fixture,
+        visibility,
+        compatibility,
+        raw_event_log_limit,
+        host,
+        known_gaps,
+        EvidenceContext::fixture(),
+    )
+}
+
+/// Run the deterministic analysis pipeline with explicit observation-mode
+/// evidence that cannot be derived from fixture bytes.
+///
+/// The central gate runs after all findings are derived and before the
+/// projections are built. Insufficient evidence preserves the detailed and
+/// JSON report but replaces actionable settings with the warning-only view.
+///
+/// # Errors
+/// Returns the typed [`Error`] of the first failing phase (aggregate,
+/// recommend, project, or serialize).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the public analysis seam keeps fixture, visibility, compatibility, host, gaps, and context explicit"
+)]
+pub fn run_analysis_from_fixture_with_context(
+    fixture: &Fixture,
+    visibility: Capability,
+    compatibility: &CompatibilityRecord,
+    raw_event_log_limit: usize,
+    host: Option<crate::systemd_version::SystemdVersion>,
+    known_gaps: &[&'static str],
+    context: EvidenceContext,
 ) -> Result<OutputSummary, Error> {
     let bundle = aggregate_evidence(fixture, raw_event_log_limit)?;
     let mut finding = derive_candidate(&bundle, visibility, compatibility)?;
@@ -203,7 +242,25 @@ pub fn run_analysis_from_fixture(
             findings.push(f);
         }
     }
-    let (detailed, concise) = project_outputs(&findings)?;
+    let actionability = assess_evidence(
+        fixture,
+        &finding,
+        !capability_events.is_empty(),
+        !fs_agg.events().is_empty(),
+        context,
+    );
+    apply_actionability(
+        &actionability,
+        &mut finding,
+        &mut capability_finding,
+        &mut ambient_finding,
+        &mut findings,
+    );
+    warn_if_withheld(&actionability);
+    let (detailed, mut concise) = project_outputs(&findings)?;
+    if !actionability.is_actionable() {
+        concise = ConciseProjection::empty();
+    }
     let observed_pids = fixture.observed_pids();
     let observed_cgroups = fixture.observed_cgroups();
     let report_bytes = serialize_output(&findings, host, known_gaps, &observed_cgroups)?;
@@ -214,6 +271,7 @@ pub fn run_analysis_from_fixture(
         findings,
         detailed,
         concise,
+        actionability,
         report_bytes,
         observed_pids,
         known_gaps: known_gaps.to_vec(),
@@ -304,43 +362,4 @@ fn derive_candidate(
         "mapping decision"
     );
     Ok(finding)
-}
-
-fn project_outputs(findings: &[Finding]) -> Result<(DetailedProjection, ConciseProjection), Error> {
-    let detailed = project_detailed(findings);
-    let concise = if findings.is_empty() {
-        ConciseProjection::empty()
-    } else {
-        project_concise(findings).map_err(|e| phase_failed("project", e))?
-    };
-    tracing::info!(target: "sysdhardener.analysis", phase = "project", "outputs projected");
-    Ok((detailed, concise))
-}
-
-fn serialize_output(
-    findings: &[Finding],
-    host: Option<crate::systemd_version::SystemdVersion>,
-    known_gaps: &[&'static str],
-    observed_cgroups: &[String],
-) -> Result<Vec<u8>, Error> {
-    let report = Report::with_findings_and_host(
-        findings,
-        host.map(|v| v.major),
-        known_gaps,
-        observed_cgroups,
-    );
-    let report_bytes = serialize_report_v1(&report).map_err(|e| phase_failed("serialize", e))?;
-    tracing::info!(target: "sysdhardener.analysis", phase = "serialize", findings = findings.len(), bytes = report_bytes.len(), "analysis complete");
-    Ok(report_bytes)
-}
-
-/// Log a fatal phase failure at `ERROR`, then return the error.
-fn phase_failed(phase: &'static str, error: Error) -> Error {
-    tracing::error!(
-        target: "sysdhardener.analysis",
-        phase,
-        error = %error,
-        "analysis phase failed"
-    );
-    error
 }

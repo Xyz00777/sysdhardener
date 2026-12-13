@@ -71,6 +71,9 @@ pub(crate) fn make_finding(
         not_observed_families: Vec::new(),
         recommended_capabilities: Vec::new(),
         host_supported: true,
+        evidence_domain: crate::evidence::EvidenceDomain::Filesystem,
+        evidence_sufficient: coverage == crate::fixture::CoverageQuality::Complete
+            && !event_loss.has_loss(),
         recommended_value,
         provisional: crate::recommendation::ProvisionalStatus::Provisional,
         coverage,

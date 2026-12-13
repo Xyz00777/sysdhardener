@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use crate::compatibility::{SupportStatus, VerificationStatus};
 use crate::fixture::{AddressFamily, CoverageQuality};
-use crate::projection::{ConciseProjection, DetailedProjection};
+use crate::projection::DetailedProjection;
 use crate::recommendation::{
     CompatibilityRisk, ContradictionCondition, EventLoss, FindingBasis, ProvisionalStatus,
     ValidationProcedure,
@@ -175,6 +175,17 @@ pub(crate) fn render_detailed(
         push_field(&mut out, "directive", entry.directive());
         push_field(
             &mut out,
+            "evidence_domain",
+            entry.evidence_domain().as_str(),
+        );
+        let sufficient = if entry.evidence_sufficient() {
+            "true"
+        } else {
+            "false"
+        };
+        push_field(&mut out, "evidence_sufficient", sufficient);
+        push_field(
+            &mut out,
             "host_supported",
             if entry.host_supported() {
                 "true"
@@ -253,22 +264,5 @@ pub(crate) fn render_detailed(
             entry.validation_procedure_text(),
         );
     }
-    out.into_bytes()
-}
-
-/// Render the concise projection to UTF-8 bytes.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "sibling module access through crate::sinks_render requires explicit visibility"
-)]
-pub(crate) fn render_concise(projection: &ConciseProjection) -> Vec<u8> {
-    let mut out = String::new();
-    for (index, line) in projection.lines().iter().enumerate() {
-        if index > 0 {
-            out.push('\n');
-        }
-        out.push_str(line);
-    }
-    out.push('\n');
     out.into_bytes()
 }

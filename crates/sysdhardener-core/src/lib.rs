@@ -25,10 +25,15 @@
 
 mod aggregate;
 mod analysis;
+mod analysis_evidence;
+mod analysis_output;
 mod capability;
 mod compatibility;
+mod concise_render;
 mod detailed_entry;
 mod error;
+mod evidence;
+mod evidence_gate;
 pub mod filesystem;
 mod filesystem_path;
 mod finding;
@@ -61,7 +66,7 @@ pub use aggregate::{
 };
 pub use analysis::{
     AnalysisInput, DEFAULT_RAW_EVENT_LOG_LIMIT, OutputSummary, run_analysis,
-    run_analysis_from_fixture,
+    run_analysis_from_fixture, run_analysis_from_fixture_with_context,
 };
 pub use capability::{
     ALL_CAPABILITIES, AMBIENT_CAPABILITIES_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_SOURCE_ID,
@@ -74,6 +79,10 @@ pub use compatibility::{
     is_known_source_id, known_source_ids, validate_compatibility,
 };
 pub use error::{Error, SUPPORTED_FIXTURE_SCHEMA, SUPPORTED_REPORT_SCHEMA, SinkWriteFailure};
+pub use evidence::{
+    ActionableOutput, CoverageState, EvidenceContext, EvidenceDomain, EvidenceDomainStatus,
+};
+pub use evidence_gate::{EvidenceSignals, gate_actionable_output};
 pub use finding::{
     Finding, recommend_ambient_capabilities_finding, recommend_capability_bounding_set_finding,
 };

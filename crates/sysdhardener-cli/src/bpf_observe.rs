@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 
 use sysdhardener_core::CapabilityProbe;
+use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::ProcStatusCapabilityProbe;
 use sysdhardener_core::ProcessOutcome;
 use sysdhardener_core::RestrictAddressFamilies;
@@ -223,6 +224,7 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         args.max_trace_events,
         host_version,
         &[],
+        EvidenceContext::cgroup_observed(),
     ) {
         Ok(summary) => summary,
         Err(error) => return classify_analysis_error(error),

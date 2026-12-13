@@ -1,5 +1,6 @@
 //! Detailed projection entry type.
 
+use crate::evidence::EvidenceDomain;
 use crate::fixture::{AddressFamily, CoverageQuality};
 use crate::recommendation::{
     CompatibilityRisk, ContradictionCondition, EventLoss, FindingBasis, ProvisionalStatus,
@@ -35,6 +36,8 @@ pub struct DetailedEntry {
     pub(crate) not_observed_families: Vec<AddressFamily>,
     pub(crate) recommended_capabilities: Vec<crate::capability::LinuxCapability>,
     pub(crate) host_supported: bool,
+    pub(crate) evidence_domain: EvidenceDomain,
+    pub(crate) evidence_sufficient: bool,
     pub(crate) recommended_value: Option<String>,
     pub(crate) provisional: ProvisionalStatus,
     pub(crate) coverage: CoverageQuality,
@@ -76,6 +79,16 @@ impl DetailedEntry {
     #[must_use]
     pub const fn host_supported(&self) -> bool {
         self.host_supported
+    }
+    /// The evidence domain that supports the directive.
+    #[must_use]
+    pub const fn evidence_domain(&self) -> EvidenceDomain {
+        self.evidence_domain
+    }
+    /// Whether the evidence domain is sufficient for actionable output.
+    #[must_use]
+    pub const fn evidence_sufficient(&self) -> bool {
+        self.evidence_sufficient
     }
     /// Known families with no observed event in the window.
     #[must_use]

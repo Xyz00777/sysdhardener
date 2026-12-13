@@ -101,7 +101,7 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
         recommended_families: finding.recommended_families().to_vec(),
         not_observed_families: finding.not_observed_families().to_vec(),
         recommended_capabilities: finding.recommended_capabilities().to_vec(),
-        host_supported: finding.host_supported(),
+        systemd_compatibility: finding.systemd_compatibility(),
         evidence_domain: finding.evidence_domain(),
         evidence_sufficient: finding.evidence_sufficient(),
         recommended_value: finding.recommended_value().map(ToOwned::to_owned),
@@ -131,9 +131,8 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
 /// is `Some(index)` for an offending finding (empty recommended
 /// slice) and `None` for an empty input.
 ///
-/// Findings whose `host_supported` flag is `false` (the version gate
-/// skipped them because the host systemd is older than the
-/// directive's introduced-in version) are omitted from the settings.
+/// Findings whose compatibility is unsupported are omitted from the
+/// settings; unknown compatibility is retained conservatively.
 pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error> {
     if findings.is_empty() {
         return Err(Error::UnlinkedConciseSetting {
@@ -144,7 +143,7 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
     let mut lines: Vec<String> = Vec::with_capacity(findings.len() + 1);
     lines.push(CONCISE_WARNING.to_owned());
     for (index, finding) in findings.iter().enumerate() {
-        if !finding.host_supported() {
+        if finding.systemd_compatibility().is_unsupported() {
             continue;
         }
         if let Some(val) = finding.recommended_value() {

@@ -1,4 +1,13 @@
+use sysdhardener_core::TargetStatus as ReportTargetStatus;
 use sysdhardener_observer::TargetStatus;
+
+pub const fn report_target(status: TargetStatus) -> ReportTargetStatus {
+    match status {
+        TargetStatus::Exited(code) => ReportTargetStatus::Exited { code },
+        TargetStatus::Signaled(signal) => ReportTargetStatus::Signaled { signal },
+        TargetStatus::Unknown => ReportTargetStatus::Unknown,
+    }
+}
 
 pub fn report(status: TargetStatus) {
     let (label, exit_code, signal, abnormal) = match status {

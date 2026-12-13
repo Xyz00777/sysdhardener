@@ -10,7 +10,7 @@ use crate::error::{Error, SUPPORTED_FIXTURE_SCHEMA, SUPPORTED_REPORT_SCHEMA};
 
 /// Typed schema version. Construct only through the envelope-specific
 /// [`SchemaVersion::new_fixture`] / [`SchemaVersion::new_report`]
-/// helpers (or the canonical [`SchemaVersion::v1_report`] shortcut).
+/// helpers (or the canonical [`SchemaVersion::v2_report`] shortcut).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SchemaVersion(u32);
 
@@ -47,17 +47,17 @@ impl SchemaVersion {
         }
     }
 
-    /// Construct the canonical v1 report schema version. The supported
+    /// Construct the canonical v2 report schema version. The supported
     /// set is the single source of truth; this constructor is a
     /// non-panicking shortcut used by report-builder paths that already
-    /// guarantee version 1.
+    /// guarantee version 2.
     #[must_use]
-    pub const fn v1_report() -> Self {
-        Self(1)
+    pub const fn v2_report() -> Self {
+        Self(2)
     }
 
     /// Construct the canonical v1 fixture schema version. Mirrors
-    /// [`SchemaVersion::v1_report`] for the fixture envelope; the
+    /// [`SchemaVersion::v2_report`] for the fixture envelope; the
     /// compile-time guard below keeps both in the supported sets.
     #[must_use]
     pub const fn v1_fixture() -> Self {
@@ -70,27 +70,26 @@ impl SchemaVersion {
     }
 }
 
-/// Compile-time invariant: the canonical `v1_report` shortcut must
+/// Compile-time invariant: the canonical `v2_report` shortcut must
 /// never diverge from the supported report schema set. If the set
-/// changes (e.g. v1 removed, v2 added), this crate fails to build
-/// with a clear message instead of silently emitting an unsupported
-/// version.
+/// changes, this crate fails to build with a clear message instead of
+/// silently emitting an unsupported version.
 #[allow(
     clippy::panic,
     clippy::indexing_slicing,
-    reason = "compile-time invariant guard: v1_report must stay in SUPPORTED_REPORT_SCHEMA; indexing bounds are guarded by the loop condition and slice::get is not const-stable"
+    reason = "compile-time invariant guard: v2_report must stay in SUPPORTED_REPORT_SCHEMA; indexing bounds are guarded by the loop condition and slice::get is not const-stable"
 )]
 const _: () = {
     let mut supported: bool = false;
     let mut i: usize = 0;
     while i < SUPPORTED_REPORT_SCHEMA.len() {
-        if SUPPORTED_REPORT_SCHEMA[i] == 1 {
+        if SUPPORTED_REPORT_SCHEMA[i] == 2 {
             supported = true;
         }
         i += 1;
     }
     assert!(
         supported,
-        "SchemaVersion::v1_report() must be in SUPPORTED_REPORT_SCHEMA"
+        "SchemaVersion::v2_report() must be in SUPPORTED_REPORT_SCHEMA"
     );
 };

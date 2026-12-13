@@ -9,7 +9,7 @@
 //! - `ConciseFileSink` produces a concise view that begins with
 //!   exactly one `CONCISE_WARNING` line followed only by setting
 //!   lines, parseable by a consumer;
-//! - `JsonFileSink` produces a report envelope v1 whose wire bytes
+//! - `JsonFileSink` produces a report envelope v2 whose wire bytes
 //!   round-trip through `serde_json` preserving the full typed
 //!   provenance/uncertainty surface;
 //! - sinks are independent: each is constructed, named, and written
@@ -151,7 +151,7 @@ fn concise_file_sink_writes_warning_then_only_settings() {
 }
 
 #[test]
-fn json_file_sink_writes_report_envelope_v1_round_trippable() {
+fn json_file_sink_writes_report_envelope_v2_round_trippable() {
     let temp: RemoveDirOnDrop = unique_tempdir("json");
     let path: PathBuf = temp.path().join("report.json");
     let finding: Finding = recommend("tests/fixtures/happy.json", Capability::ExpectedRoot);
@@ -163,13 +163,13 @@ fn json_file_sink_writes_report_envelope_v1_round_trippable() {
         .expect("write must succeed against a valid path");
     let bytes: Vec<u8> = fs::read(&path).expect("consumer must read the produced file");
     let value: serde_json::Value =
-        serde_json::from_slice(&bytes).expect("JSON must parse as the v1 envelope");
+        serde_json::from_slice(&bytes).expect("JSON must parse as the v2 envelope");
     assert_eq!(
         value
             .get("schema_version")
             .and_then(serde_json::Value::as_i64),
-        Some(1),
-        "schema_version must be 1 in the wire envelope: {value}"
+        Some(2),
+        "schema_version must be 2 in the wire envelope: {value}"
     );
     let findings: &Vec<serde_json::Value> = value
         .get("findings")

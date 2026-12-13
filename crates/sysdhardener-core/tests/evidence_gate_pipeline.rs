@@ -14,8 +14,8 @@
 
 use sysdhardener_core::{
     CONCISE_WARNING, Capability, CoverageState, EvidenceContext, EvidenceDomain, Fixture,
-    OutputSummary, RestrictAddressFamilies, parse_fixture_v1,
-    run_analysis_from_fixture_with_context, serialize_report_v1,
+    OutputSummary, RestrictAddressFamilies, TargetStatus, parse_fixture_v1,
+    run_analysis_from_fixture_with_context, serialize_report_v2,
 };
 
 fn fixture(path: &str) -> Fixture {
@@ -82,6 +82,78 @@ fn complete_fixture_is_actionable_and_records_evidence_metadata() {
             .get("evidence_sufficient")
             .and_then(serde_json::Value::as_bool),
         Some(true)
+    );
+    assert_eq!(
+        finding
+            .get("systemd_compatibility")
+            .and_then(serde_json::Value::as_str),
+        Some("unknown"),
+        "an unresolved host must not be reported as supported"
+    );
+    assert_eq!(
+        report
+            .get("execution_context")
+            .and_then(serde_json::Value::as_str),
+        Some("fixture")
+    );
+    assert_eq!(
+        report
+            .get("target_status")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|status| status.get("kind"))
+            .and_then(serde_json::Value::as_str),
+        Some("not_applicable")
+    );
+    assert_eq!(
+        report
+            .get("event_loss")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|loss| loss.get("seen_events"))
+            .and_then(serde_json::Value::as_u64),
+        Some(3)
+    );
+    let coverage = report
+        .get("coverage")
+        .and_then(serde_json::Value::as_array)
+        .expect("per-domain coverage");
+    assert!(
+        coverage.iter().any(|entry| {
+            entry.get("domain").and_then(serde_json::Value::as_str) == Some("address_families")
+                && entry.get("state").and_then(serde_json::Value::as_str) == Some("complete")
+        }),
+        "report must expose per-domain coverage: {coverage:?}"
+    );
+}
+
+#[test]
+fn live_observation_records_target_status_and_execution_context() {
+    let summary = analyze(
+        "tests/fixtures/happy.json",
+        EvidenceContext::live_observed().with_target_outcome(TargetStatus::Exited { code: 0 }),
+    );
+    let report = report_json(&summary);
+
+    assert_eq!(
+        report
+            .get("execution_context")
+            .and_then(serde_json::Value::as_str),
+        Some("live_observed")
+    );
+    assert_eq!(
+        report
+            .get("target_status")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|status| status.get("kind"))
+            .and_then(serde_json::Value::as_str),
+        Some("exited")
+    );
+    assert_eq!(
+        report
+            .get("target_status")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|status| status.get("code"))
+            .and_then(serde_json::Value::as_i64),
+        Some(0)
     );
 }
 
@@ -157,15 +229,25 @@ fn report_without_actionability_metadata_is_not_claimed() {
         report
             .get("schema_version")
             .and_then(serde_json::Value::as_u64),
-        Some(1)
+        Some(2)
     );
-    assert!(
-        report.get("actionable").is_none(),
-        "report schema v1 keeps actionability provenance on each finding"
+    assert_eq!(
+        report
+            .get("evidence_sufficient")
+            .and_then(serde_json::Value::as_bool),
+        Some(true),
+        "the pipeline report records the gate decision"
     );
-    let serialized = serialize_report_v1(&sysdhardener_core::Report::with_findings(
+    let serialized = serialize_report_v2(&sysdhardener_core::Report::with_findings(
         std::slice::from_ref(&summary.finding),
     ))
     .expect("finding report serializes");
-    assert!(!serialized.is_empty());
+    let bare: serde_json::Value =
+        serde_json::from_slice(&serialized).expect("bare finding report is JSON");
+    assert_eq!(
+        bare.get("evidence_sufficient")
+            .and_then(serde_json::Value::as_bool),
+        Some(false),
+        "a report without actionability metadata must not claim sufficiency"
+    );
 }

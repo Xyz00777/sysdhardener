@@ -1,5 +1,6 @@
 //! Detailed projection entry type.
 
+use crate::compatibility::SystemdCompatibility;
 use crate::evidence::EvidenceDomain;
 use crate::fixture::{AddressFamily, CoverageQuality};
 use crate::recommendation::{
@@ -35,7 +36,7 @@ pub struct DetailedEntry {
     pub(crate) recommended_families: Vec<AddressFamily>,
     pub(crate) not_observed_families: Vec<AddressFamily>,
     pub(crate) recommended_capabilities: Vec<crate::capability::LinuxCapability>,
-    pub(crate) host_supported: bool,
+    pub(crate) systemd_compatibility: SystemdCompatibility,
     pub(crate) evidence_domain: EvidenceDomain,
     pub(crate) evidence_sufficient: bool,
     pub(crate) recommended_value: Option<String>,
@@ -75,10 +76,10 @@ impl DetailedEntry {
     pub fn recommended_capabilities(&self) -> &[crate::capability::LinuxCapability] {
         &self.recommended_capabilities
     }
-    /// Whether the directive is supported by the host systemd version.
+    /// Tri-state compatibility with the host systemd version.
     #[must_use]
-    pub const fn host_supported(&self) -> bool {
-        self.host_supported
+    pub const fn systemd_compatibility(&self) -> SystemdCompatibility {
+        self.systemd_compatibility
     }
     /// The evidence domain that supports the directive.
     #[must_use]

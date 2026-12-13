@@ -22,7 +22,7 @@ use crate::source_id::SourceId;
 pub const SUPPORTED_FIXTURE_SCHEMA: &[u32] = &[1];
 /// The set of report schema versions this build of the library currently
 /// accepts.
-pub const SUPPORTED_REPORT_SCHEMA: &[u32] = &[1];
+pub const SUPPORTED_REPORT_SCHEMA: &[u32] = &[2];
 
 /// Typed library error variants.
 ///

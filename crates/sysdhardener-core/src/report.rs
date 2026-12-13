@@ -1,84 +1,97 @@
-//! Report envelope v1: private wire DTO + public typed values.
+//! Report envelope v2: private wire DTO plus public typed values.
 //!
 //! The report envelope is the machine-readable output of the tool. The
-//! typed `Report` carries the schema-version-bearing envelope and the
-//! `Finding` collection produced by the provisional
-//! recommendation; the same immutable `Finding` model is the
-//! input to the projections. The public surface here is
-//! deliberately minimal: [`Report::empty_v1`], [`Report::with_findings`],
-//! [`Report::findings`], and [`serialize_report_v1`]. Wire DTOs never
+//! typed `Report` carries the schema-version-bearing envelope, the
+//! `Finding` collection, and the run-level evidence metadata that
+//! explains whether the findings were sufficient for actionable output.
+//! The public surface here is deliberately minimal: [`Report::empty_v2`],
+//! [`Report::with_findings`], [`Report::with_observation`],
+//! [`Report::findings`], and [`serialize_report_v2`]. Wire DTOs never
 //! escape the crate.
 
 use serde::Serialize;
 
 use crate::error::{Error, SUPPORTED_REPORT_SCHEMA};
+use crate::evidence::{ActionableOutput, EvidenceContext, EvidenceDomainStatus, ExecutionContext};
 use crate::finding::Finding;
+use crate::recommendation::EventLoss;
 use crate::schema::SchemaVersion;
+use crate::target_status::TargetStatus;
 
-/// A typed report envelope, version v1, carrying the `Finding`
-/// collection.
-///
-/// The envelope borrows the findings it carries: the collection is
-/// never cloned into the report, so a report built from an
-/// in-memory `Finding` (or a slice of them) costs no copy.
+/// A typed report envelope, version v2, carrying the `Finding`
+/// collection and run-level evidence metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report<'a> {
     schema_version: SchemaVersion,
     findings: &'a [Finding],
-    /// The host systemd major version resolved by the runtime probe,
-    /// when one was detected. `None` means "unknown host" (the
-    /// conservative path: every directive emitted).
     pub(crate) host_systemd_version: Option<u32>,
-    /// Syscalls whose ptrace stops are not delivered on this kernel:
-    /// absence of these in the captured stream is an
-    /// observation gap, not evidence of non-use.
     pub(crate) known_gaps: &'a [&'a str],
-    /// The cgroup paths of the processes that produced the observed
-    /// events, sorted and deduplicated. Empty for fixture input.
     pub(crate) observed_cgroups: &'a [String],
+    pub(crate) execution_context: ExecutionContext,
+    pub(crate) target_status: TargetStatus,
+    pub(crate) coverage: &'a [EvidenceDomainStatus],
+    pub(crate) evidence_sufficient: bool,
+    pub(crate) event_loss: EventLoss,
 }
 
 impl<'a> Report<'a> {
-    /// Construct the empty v1 report envelope.
+    /// Construct an empty v2 report envelope.
     #[must_use]
-    pub const fn empty_v1() -> Self {
+    pub const fn empty_v2() -> Self {
         Self {
-            schema_version: SchemaVersion::v1_report(),
+            schema_version: SchemaVersion::v2_report(),
             findings: &[],
             host_systemd_version: None,
             known_gaps: &[],
             observed_cgroups: &[],
+            execution_context: ExecutionContext::Fixture,
+            target_status: TargetStatus::NotApplicable,
+            coverage: &[],
+            evidence_sufficient: false,
+            event_loss: EventLoss::from_counts(0, 0),
         }
     }
 
-    /// Construct a v1 report envelope borrowing the given findings.
-    /// Projections consume this same immutable collection.
+    /// Construct a v2 report envelope borrowing the given findings.
     #[must_use]
     pub const fn with_findings(findings: &'a [Finding]) -> Self {
         Self {
-            schema_version: SchemaVersion::v1_report(),
+            schema_version: SchemaVersion::v2_report(),
             findings,
             host_systemd_version: None,
             known_gaps: &[],
             observed_cgroups: &[],
+            execution_context: ExecutionContext::Fixture,
+            target_status: TargetStatus::NotApplicable,
+            coverage: &[],
+            evidence_sufficient: false,
+            event_loss: EventLoss::from_counts(0, 0),
         }
     }
 
-    /// Construct a v1 report envelope borrowing the given findings and
-    /// carrying the resolved host systemd version (the runtime probe).
+    /// Construct a v2 report envelope from one analysis run.
     #[must_use]
-    pub const fn with_findings_and_host(
+    #[allow(clippy::too_many_arguments, reason = "report metadata is explicit")]
+    pub fn with_observation(
         findings: &'a [Finding],
         host: Option<u32>,
         known_gaps: &'a [&'a str],
         observed_cgroups: &'a [String],
+        context: EvidenceContext,
+        actionability: &'a ActionableOutput,
+        event_loss: EventLoss,
     ) -> Self {
         Self {
-            schema_version: SchemaVersion::v1_report(),
+            schema_version: SchemaVersion::v2_report(),
             findings,
             host_systemd_version: host,
             known_gaps,
             observed_cgroups,
+            execution_context: context.execution_context(),
+            target_status: context.target_outcome(),
+            coverage: actionability.domains(),
+            evidence_sufficient: actionability.is_actionable(),
+            event_loss,
         }
     }
 
@@ -111,32 +124,59 @@ impl<'a> Report<'a> {
     pub const fn observed_cgroups(&self) -> &[String] {
         self.observed_cgroups
     }
+
+    /// How this run acquired its evidence.
+    #[must_use]
+    pub const fn execution_context(&self) -> ExecutionContext {
+        self.execution_context
+    }
+
+    /// Final status of the observed target, when one exists.
+    #[must_use]
+    pub const fn target_status(&self) -> TargetStatus {
+        self.target_status
+    }
+
+    /// Per-domain evidence coverage recorded by the actionable-output gate.
+    #[must_use]
+    pub const fn coverage(&self) -> &[EvidenceDomainStatus] {
+        self.coverage
+    }
+
+    /// Whether the evidence was sufficient for actionable output.
+    #[must_use]
+    pub const fn evidence_sufficient(&self) -> bool {
+        self.evidence_sufficient
+    }
+
+    /// Captured and dropped event counts for the observation window.
+    #[must_use]
+    pub const fn event_loss(&self) -> EventLoss {
+        self.event_loss
+    }
 }
 
 #[derive(Debug, Serialize)]
-struct ReportWireV1<'a> {
+struct ReportWireV2<'a> {
     schema_version: u32,
+    execution_context: ExecutionContext,
+    evidence_sufficient: bool,
+    target_status: TargetStatus,
+    event_loss: EventLoss,
+    coverage: &'a [EvidenceDomainStatus],
     findings: &'a [Finding],
-    /// The host systemd major version resolved by the runtime probe,
-    /// when one was detected. Absent (`null`) when no systemd binary
-    /// was reachable (conservative path: every directive emitted).
     host_systemd_version: Option<u32>,
-    /// Syscalls whose ptrace stops are not delivered on this kernel
-    /// (backlog E-04): absence is an observation gap, not non-use.
     known_gaps: &'a [&'a str],
-    /// The cgroup paths of the processes that produced the events.
     observed_cgroups: &'a [String],
 }
 
-/// Serialize a v1 report envelope to wire bytes.
+/// Serialize a v2 report envelope to wire bytes.
 ///
 /// # Errors
 /// Returns [`Error::SchemaUnknown`] if the report carries an
 /// unsupported schema version, or [`Error::ReportSerialize`] if
-/// `serde_json` itself fails (it cannot fail on the empty report,
-/// but the function returns `Result` to match the future typed
-/// findings surface).
-pub fn serialize_report_v1(report: &Report<'_>) -> Result<Vec<u8>, Error> {
+/// `serde_json` itself fails.
+pub fn serialize_report_v2(report: &Report<'_>) -> Result<Vec<u8>, Error> {
     let version = report.schema_version.get();
     if !SUPPORTED_REPORT_SCHEMA.contains(&version) {
         return Err(Error::SchemaUnknown {
@@ -144,8 +184,13 @@ pub fn serialize_report_v1(report: &Report<'_>) -> Result<Vec<u8>, Error> {
             supported: SUPPORTED_REPORT_SCHEMA,
         });
     }
-    let wire = ReportWireV1 {
+    let wire = ReportWireV2 {
         schema_version: version,
+        execution_context: report.execution_context,
+        evidence_sufficient: report.evidence_sufficient,
+        target_status: report.target_status,
+        event_loss: report.event_loss,
+        coverage: report.coverage,
         findings: report.findings,
         host_systemd_version: report.host_systemd_version,
         known_gaps: report.known_gaps,

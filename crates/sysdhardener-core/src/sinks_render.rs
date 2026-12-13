@@ -186,12 +186,8 @@ pub(crate) fn render_detailed(
         push_field(&mut out, "evidence_sufficient", sufficient);
         push_field(
             &mut out,
-            "host_supported",
-            if entry.host_supported() {
-                "true"
-            } else {
-                "false"
-            },
+            "systemd_compatibility",
+            entry.systemd_compatibility().as_str(),
         );
         if let Some(val) = entry.recommended_value() {
             push_field(&mut out, "recommended_value", val);

@@ -7,7 +7,7 @@
 //! `analyze-fixture` surface provides:
 //! - positional `<FIXTURE>` (path to a v1 fixture envelope);
 //! - required `--output-dir <DIR>`;
-//! - opt-in `--json <PATH>` to write the report envelope v1;
+//! - opt-in `--json <PATH>` to write the report envelope v2;
 //! - `--no-detailed` / `--no-concise` to drop a default file sink;
 //! - `--max-trace-events <N>` (alias `--max-raw-events`) to cap the bounded raw-event TRACE
 //!   emission (0 disables);
@@ -102,12 +102,12 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub output_dir: PathBuf,
 
-    /// Optional report envelope v1 JSON output. When unset, the
+    /// Optional report envelope v2 JSON output. When unset, the
     /// JSON sink is not selected.
     #[arg(
         long = "json",
         value_name = "PATH",
-        help = "Optional path for the report envelope v1 JSON sink."
+        help = "Optional path for the report envelope v2 JSON sink."
     )]
     pub json: Option<PathBuf>,
 

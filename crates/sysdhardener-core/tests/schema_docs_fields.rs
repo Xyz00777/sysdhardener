@@ -21,6 +21,7 @@ use std::collections::BTreeSet;
 const FIXTURE_WIRE_SRC: &str = include_str!("../src/fixture_wire.rs");
 const REPORT_SRC: &str = include_str!("../src/report.rs");
 const FINDING_SRC: &str = include_str!("../src/finding.rs");
+const EVIDENCE_SRC: &str = include_str!("../src/evidence.rs");
 const RECOMMENDATION_SRC: &str = include_str!("../src/recommendation.rs");
 const SCHEMAS_DOC: &str = include_str!("../../../docs/schemas.md");
 
@@ -141,7 +142,7 @@ fn wire_field_tables(md: &str) -> BTreeSet<&str> {
 
 #[test]
 fn fixture_doc_field_tables_match_wire_structs() {
-    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v1");
+    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v2");
     let doc: BTreeSet<&str> = wire_field_tables(fixture_doc);
     let wire: BTreeSet<&str> = [
         struct_fields(FIXTURE_WIRE_SRC, "FixtureWireV1"),
@@ -158,13 +159,14 @@ fn fixture_doc_field_tables_match_wire_structs() {
 
 #[test]
 fn report_doc_field_tables_match_wire_structs() {
-    let report_doc = schema_section("## Report envelope v1", "## Concise projection");
+    let report_doc = schema_section("## Report envelope v2", "## Concise projection");
     let doc: BTreeSet<&str> = wire_field_tables(report_doc);
     let wire: BTreeSet<&str> = [
-        struct_fields(REPORT_SRC, "ReportWireV1"),
+        struct_fields(REPORT_SRC, "ReportWireV2"),
         struct_fields(FINDING_SRC, "Finding"),
         struct_fields(RECOMMENDATION_SRC, "EventLoss"),
         struct_fields(RECOMMENDATION_SRC, "CompatibilityRisk"),
+        struct_fields(EVIDENCE_SRC, "EvidenceDomainStatus"),
     ]
     .into_iter()
     .flatten()
@@ -214,11 +216,16 @@ fn parsed_source_fields_are_sane() {
         18,
         "Finding must carry the 18 documented fields: {finding:?}"
     );
-    let report = struct_fields(REPORT_SRC, "ReportWireV1");
+    let report = struct_fields(REPORT_SRC, "ReportWireV2");
     assert_eq!(
         report,
         vec![
             "schema_version".to_owned(),
+            "execution_context".to_owned(),
+            "evidence_sufficient".to_owned(),
+            "target_status".to_owned(),
+            "event_loss".to_owned(),
+            "coverage".to_owned(),
             "findings".to_owned(),
             "host_systemd_version".to_owned(),
             "known_gaps".to_owned(),

@@ -12,7 +12,7 @@
 )]
 
 use sysdhardener_core::{
-    CoverageQuality, EventOutcome, Fixture, Report, parse_fixture_v1, serialize_report_v1,
+    CoverageQuality, EventOutcome, Fixture, Report, parse_fixture_v1, serialize_report_v2,
 };
 
 const MINIMAL_V1: &str = r#"{
@@ -62,27 +62,27 @@ fn minimal_v1_fixture_parses_to_typed_value() {
 }
 
 #[test]
-fn v1_report_envelope_round_trips_byte_stably() {
-    let report: Report<'_> = Report::empty_v1();
-    let bytes: Vec<u8> = serialize_report_v1(&report).expect("report must serialize");
+fn v2_report_envelope_round_trips_byte_stably() {
+    let report: Report<'_> = Report::empty_v2();
+    let bytes: Vec<u8> = serialize_report_v2(&report).expect("report must serialize");
     let text = std::str::from_utf8(&bytes).expect("report must be utf-8");
 
     assert!(
-        text.contains("\"schema_version\":1") || text.contains("\"schema_version\": 1"),
-        "report envelope must carry schema_version 1, got: {text}"
+        text.contains("\"schema_version\":2") || text.contains("\"schema_version\": 2"),
+        "report envelope must carry schema_version 2, got: {text}"
     );
 }
 
 #[test]
-fn v1_report_round_trip_is_byte_identical_across_repeated_calls() {
-    // Stale-state lock: serialize the same empty v1 report 16 times and
+fn v2_report_round_trip_is_byte_identical_across_repeated_calls() {
+    // Stale-state lock: serialize the same empty v2 report 16 times and
     // assert every byte sequence is identical. Catches accidental
     // non-determinism (random hash, wall clock, ordering) in the
     // serializer.
     let first: Vec<u8> =
-        serialize_report_v1(&Report::empty_v1()).expect("first serialize must succeed");
+        serialize_report_v2(&Report::empty_v2()).expect("first serialize must succeed");
     for i in 0..16 {
-        let again: Vec<u8> = serialize_report_v1(&Report::empty_v1())
+        let again: Vec<u8> = serialize_report_v2(&Report::empty_v2())
             .unwrap_or_else(|e| panic!("iteration {i} failed: {e}"));
         assert_eq!(
             first, again,

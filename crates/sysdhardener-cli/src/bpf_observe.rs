@@ -64,11 +64,11 @@ pub struct BpfObserveArgs {
     )]
     pub output_dir: PathBuf,
 
-    /// Optional report envelope v1 JSON output.
+    /// Optional report envelope v2 JSON output.
     #[arg(
         long = "json",
         value_name = "PATH",
-        help = "Optional path for the report envelope v1 JSON sink."
+        help = "Optional path for the report envelope v2 JSON sink."
     )]
     pub json: Option<PathBuf>,
 

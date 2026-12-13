@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use crate::aggregate::{AddressFamilyAggregate, AddressFamilyBundle};
-use crate::compatibility::{CompatibilityRecord, validate_compatibility};
+use crate::compatibility::{CompatibilityRecord, SystemdCompatibility, validate_compatibility};
 use crate::error::Error;
 use crate::evidence::EvidenceDomain;
 use crate::finding::Finding;
@@ -105,6 +105,13 @@ pub struct EventLoss {
 }
 
 impl EventLoss {
+    pub(crate) const fn from_counts(seen_events: u32, dropped_events: u32) -> Self {
+        Self {
+            seen_events,
+            dropped_events,
+        }
+    }
+
     /// Number of events the observer captured in the window.
     #[must_use]
     pub const fn seen_events(&self) -> u32 {
@@ -288,7 +295,7 @@ pub fn recommend_restrict_address_families(
         recommended_families: recommended,
         not_observed_families: not_observed,
         recommended_capabilities: Vec::new(),
-        host_supported: true,
+        systemd_compatibility: SystemdCompatibility::Supported,
         evidence_domain: EvidenceDomain::AddressFamilies,
         evidence_sufficient,
         recommended_value: None,

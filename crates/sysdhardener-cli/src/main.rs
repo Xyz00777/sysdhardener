@@ -34,6 +34,7 @@ pub(crate) mod app;
 pub(crate) mod bpf_observe;
 pub(crate) mod cli;
 pub(crate) mod cli_observe;
+pub(crate) mod compat_warn;
 pub(crate) mod outcome_map;
 pub(crate) mod sinks_select;
 pub(crate) mod target_status;

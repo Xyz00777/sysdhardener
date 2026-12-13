@@ -3,7 +3,7 @@
 //!
 //! This crate is the typed interior of the workspace. It owns the
 //! versioned fixture/report envelope parsers ([`parse_fixture_v1`],
-//! [`serialize_report_v1`]), the public value objects ([`Fixture`],
+//! [`serialize_report_v2`]), the public value objects ([`Fixture`],
 //! [`ObservedEvent`], [`AddressFamily`], [`EventOutcome`],
 //! [`CoverageQuality`], [`Report`]), the newtype primitives
 //! ([`SchemaVersion`], [`SourceId`], [`FixtureTimestamp`]), the typed
@@ -27,6 +27,7 @@ mod aggregate;
 mod analysis;
 mod analysis_evidence;
 mod analysis_output;
+mod analysis_recommend;
 mod capability;
 mod compatibility;
 mod concise_render;
@@ -59,6 +60,7 @@ mod sinks;
 mod sinks_render;
 mod source_id;
 mod systemd_version;
+mod target_status;
 mod timestamp;
 
 pub use aggregate::{
@@ -75,12 +77,13 @@ pub use capability::{
     syscall_to_inherent_capabilities,
 };
 pub use compatibility::{
-    CompatibilityRecord, RestrictAddressFamilies, SupportStatus, VerificationStatus, VersionFact,
-    is_known_source_id, known_source_ids, validate_compatibility,
+    CompatibilityRecord, RestrictAddressFamilies, SupportStatus, SystemdCompatibility,
+    VerificationStatus, VersionFact, is_known_source_id, known_source_ids, validate_compatibility,
 };
 pub use error::{Error, SUPPORTED_FIXTURE_SCHEMA, SUPPORTED_REPORT_SCHEMA, SinkWriteFailure};
 pub use evidence::{
     ActionableOutput, CoverageState, EvidenceContext, EvidenceDomain, EvidenceDomainStatus,
+    ExecutionContext,
 };
 pub use evidence_gate::{EvidenceSignals, gate_actionable_output};
 pub use finding::{
@@ -109,12 +112,14 @@ pub use recommendation::{
     CompatibilityRisk, ContradictionCondition, EventLoss, FindingBasis, ProvisionalStatus,
     ValidationProcedure, recommend_restrict_address_families,
 };
-pub use report::{Report, serialize_report_v1};
+pub use report::{Report, serialize_report_v2};
 pub use schema::SchemaVersion;
 pub use sink_outcome::{SinkWriteReport, SinkWriteSuccess, attempt_all_sinks};
 pub use sinks::{ConciseFileSink, DetailedFileSink, JsonFileSink};
 pub use source_id::SourceId;
 pub use systemd_version::{
-    SystemdVersion, directive_introduced_in, directive_supported, probe_host_systemd_version,
+    SystemdVersion, compatibility_for, directive_introduced_in, directive_supported,
+    probe_host_systemd_version,
 };
+pub use target_status::TargetStatus;
 pub use timestamp::{FixtureTimestamp, check_fixture_window};

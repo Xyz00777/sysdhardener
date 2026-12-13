@@ -9,7 +9,7 @@
 //! a [`CompatibilityRisk`] from raw typed facts, so the
 //! projection rejection invariant can be locked end to end.
 
-use crate::compatibility::{SupportStatus, VerificationStatus};
+use crate::compatibility::{SupportStatus, SystemdCompatibility, VerificationStatus};
 use crate::finding::Finding;
 use crate::fixture::{AddressFamily, CoverageQuality};
 use crate::recommendation::{
@@ -50,7 +50,7 @@ pub const fn finding_synthetic_for_test(
         recommended_families,
         not_observed_families,
         recommended_capabilities: Vec::new(),
-        host_supported: true,
+        systemd_compatibility: SystemdCompatibility::Supported,
         evidence_domain: crate::evidence::EvidenceDomain::AddressFamilies,
         evidence_sufficient: true,
         recommended_value: None,

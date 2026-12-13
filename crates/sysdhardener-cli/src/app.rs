@@ -114,6 +114,7 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         }
     };
     crate::target_status::report(observation.target_status());
+    let target_status = crate::target_status::report_target(observation.target_status());
     let events = observation.into_events();
     tracing::info!(
         target: "sysdhardener.cli",
@@ -125,7 +126,7 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     let visibility = ProcStatusCapabilityProbe.visibility();
     let compatibility = RestrictAddressFamilies::record();
     // Resolve the host systemd version first so the analysis can gate
-    // each finding's host_supported flag.
+    // each finding systemd_compatibility tri-state.
     // Probe is best-effort; `None` keeps every directive (conservative).
     let host_version = sysdhardener_core::probe_host_systemd_version();
     if let Some(host) = host_version {
@@ -142,7 +143,7 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         args.max_trace_events,
         host_version,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
-        EvidenceContext::live_observed(),
+        EvidenceContext::live_observed().with_target_outcome(target_status),
     ) {
         Ok(summary) => summary,
         Err(error) => return classify_analysis_error(error),
@@ -230,16 +231,7 @@ pub(crate) fn analyze_observed_fixture(
         context,
     )?;
 
-    for finding in &summary.findings {
-        if !finding.host_supported() {
-            tracing::warn!(
-                target: "sysdhardener.cli",
-                directive = finding.directive(),
-                host_systemd = host_version.map_or(0, |v| v.major),
-                "directive skipped: host systemd is older than the directive's introduced-in version"
-            );
-        }
-    }
+    crate::compat_warn::warn_incompatible_findings(&summary.findings, host_version);
 
     Ok(summary)
 }

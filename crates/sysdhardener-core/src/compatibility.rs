@@ -37,6 +37,45 @@ pub enum SupportStatus {
     Unknown,
 }
 
+/// Tri-state compatibility of a directive with the resolved host
+/// systemd version.
+///
+/// `Unknown` is deliberately distinct from `Supported`: a missing host
+/// probe is not evidence that a directive is supported. The report
+/// schema v2 serializes this value directly instead of collapsing it
+/// into a boolean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SystemdCompatibility {
+    /// The directive is supported by the resolved host systemd version.
+    Supported,
+    /// The resolved host systemd version is older than the directive's
+    /// introduced-in version.
+    Unsupported,
+    /// The host systemd version could not be resolved, so compatibility
+    /// cannot be claimed either way.
+    Unknown,
+}
+
+impl SystemdCompatibility {
+    /// Whether the directive must be withheld from concise output.
+    #[must_use]
+    pub const fn is_unsupported(self) -> bool {
+        matches!(self, Self::Unsupported)
+    }
+
+    /// Stable snake-case name used in diagnostics.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Supported => "supported",
+            Self::Unsupported => "unsupported",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// Typed verification-status classification for the compatibility
 /// record as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]

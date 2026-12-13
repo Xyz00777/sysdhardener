@@ -36,14 +36,19 @@ This document is Markdown prose, not a machine-readable JSON Schema file. The au
 
 A schema-valid fixture can still fail during projection with exit code 4 when its successful family set cannot be rendered by the closed concise mapping. This is intentionally a processing failure, not an input-schema failure.
 
-## Report envelope v1
+## Report envelope v2
 
-The JSON report is output-only and is written with `--json`. It always carries
-`schema_version: 1`; consumers must reject versions they do not recognize.
+The JSON report is output-only and is written with `--json`. This build emits
+`schema_version: 2`; consumers must reject versions they do not recognize.
 
 | Field (wire) | Type | Required | Description |
 | --- | --- | --- | --- |
-| `schema_version` | integer | yes | Always `1`. |
+| `schema_version` | integer | yes | Always `2`. |
+| `execution_context` | enum string | yes | How the evidence was acquired. |
+| `evidence_sufficient` | boolean | yes | Whether the run may emit actionable settings. |
+| `target_status` | tagged object | yes | Final status of the observed target. |
+| `event_loss` | object | yes | Captured and dropped event counts for the run. |
+| `coverage` | array | yes | Per-domain evidence coverage. |
 | `findings` | array | yes | Provisional findings. |
 | `host_systemd_version` | integer or null | no | Detected host major version, if available. |
 | `known_gaps` | array of strings | yes | Undelivered or otherwise known observation gaps. |
@@ -59,7 +64,7 @@ The JSON report is output-only and is written with `--json`. It always carries
 | `recommended_families` | array | yes | Families retained by the candidate. |
 | `not_observed_families` | array | yes | Known families not observed. |
 | `recommended_capabilities` | array | yes | Capability drop/grant candidate values. |
-| `host_supported` | boolean | yes | Runtime compatibility result. |
+| `systemd_compatibility` | enum string | yes | `supported`, `unsupported`, or `unknown`. |
 | `evidence_domain` | enum string | yes | Evidence domain supporting the directive. |
 | `evidence_sufficient` | boolean | yes | Whether the domain is complete enough for actionable output. |
 | `recommended_value` | string or null | no | Explicit recommended setting value for value directives. |
@@ -85,17 +90,51 @@ The JSON report is output-only and is written with `--json`. It always carries
 | `verification` | enum string | yes | `verified`, `unverified`, or `unknown`. |
 | `source_ref` | string | yes | Registry source ID supplying compatibility evidence. |
 
+| Field (wire) | Type | Required | Description |
+| --- | --- | --- | --- |
+| `domain` | enum string | yes | Evidence domain name. |
+| `state` | enum string | yes | `complete`, `partial`, `unknown`, `missing`, or `not_applicable`. |
+| `detail` | string | yes | Stable explanation of the state. |
+
+Target status is tagged by `kind`:
+
+| Variant (wire) | Wire fields |
+| --- | --- |
+| `exited` | `code` |
+| `signaled` | `signal` |
+| `unknown` | none |
+| `not_applicable` | none |
+
 | Field | Wire tags (JSON string) |
 | --- | --- |
+| `execution_context` | `fixture`, `live_observed`, `attach_observed`, `cgroup_observed` |
+| `target_status.kind` | `exited`, `signaled`, `unknown`, `not_applicable` |
 | `provisional` | `provisional` |
 | `validation_procedure` | `confirm_no_out_of_set_use` |
 | `coverage` | `complete`, `degraded`, `unknown` |
+| `coverage[].state` | `complete`, `partial`, `unknown`, `missing`, `not_applicable` |
 | `evidence_domain` | `address_families`, `capabilities`, `filesystem`, `process_tree`, `target_status`, `event_loss` |
+| `systemd_compatibility` | `supported`, `unsupported`, `unknown` |
 | `support` | `supported`, `unknown` |
 | `verification` | `verified`, `unverified`, `unknown` |
 | `basis.kind` | `absence`, `observation` |
 | `contradiction_conditions[].kind` | `observed_without_successful_use`, `absent_family_used_later` |
 | `observed_families` / `recommended_families` / `not_observed_families` elements | `unix`, `inet`, `inet6`, `netlink`, `packet` |
+
+### Migrating from report v1
+
+Fixture envelopes remain `schema_version: 1` and are unchanged. Report
+consumers must move to `schema_version: 2`:
+
+- the boolean `host_supported` is replaced by the tri-state
+  `systemd_compatibility`; an unresolved host is `unknown`, never `supported`;
+- `execution_context`, `target_status`, per-domain `coverage`, run-level
+  `event_loss`, and `evidence_sufficient` are new envelope fields;
+- `findings`, `known_gaps`, `observed_cgroups`, and `host_systemd_version`
+  keep their prior meanings.
+
+Unsupported report schema versions are rejected with the typed
+`SchemaUnknown` error (exit code 3).
 
 ## Concise projection
 

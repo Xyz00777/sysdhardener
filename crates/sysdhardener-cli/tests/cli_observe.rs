@@ -165,7 +165,7 @@ fn observe_with_json_writes_report_envelope() {
         value
             .get("schema_version")
             .and_then(serde_json::Value::as_i64),
-        Some(1)
+        Some(2)
     );
     let findings = value
         .get("findings")

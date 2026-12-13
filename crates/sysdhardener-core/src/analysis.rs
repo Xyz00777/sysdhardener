@@ -27,16 +27,17 @@
 use crate::aggregate::{AddressFamilyBundle, aggregate_address_family_evidence};
 use crate::analysis_evidence::{apply_actionability, assess_evidence, warn_if_withheld};
 use crate::analysis_output::{phase_failed, project_outputs, serialize_output};
+use crate::analysis_recommend::derive_candidate;
 use crate::compatibility::CompatibilityRecord;
 use crate::error::Error;
 use crate::evidence::{ActionableOutput, EvidenceContext};
 use crate::finding::Finding;
-use crate::fixture::{CoverageQuality, Fixture, parse_fixture_v1};
+use crate::fixture::{Fixture, parse_fixture_v1};
 use crate::logging::RawEventLog;
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
 use crate::projection::{ConciseProjection, DetailedProjection};
-use crate::recommendation::recommend_restrict_address_families;
+use crate::recommendation::EventLoss;
 
 /// Default cap for raw-event TRACE lines per run.
 ///
@@ -131,9 +132,9 @@ pub fn run_analysis(input: &AnalysisInput<'_>) -> Result<OutputSummary, Error> {
 /// live-observer path, so both evidence sources run the same engine.
 ///
 /// `host` is the resolved host systemd version (runtime probe). The
-/// gate marks each finding's `host_supported` flag: directives the
-/// host does not support are skipped by the projections and flagged
-/// in the report.
+/// gate marks each finding's `systemd_compatibility` tri-state:
+/// unsupported directives are skipped by the projections, while an
+/// unresolved host stays `Unknown` and is retained conservatively.
 ///
 /// # Errors
 /// Returns the typed [`Error`] of the first failing phase (aggregate,
@@ -206,13 +207,9 @@ pub fn run_analysis_from_fixture_with_context(
         finding.event_loss(),
         compatibility,
     );
-    // Version gate: mark each finding's host_supported flag. The
-    // projections skip unsupported directives and the report records
-    // the flag so the machine artifact explains the decision.
     let gate = |f: &mut Finding| {
         let introduced = crate::systemd_version::directive_introduced_in(f.directive());
-        f.host_supported =
-            introduced.is_none_or(|major| crate::systemd_version::directive_supported(host, major));
+        f.systemd_compatibility = crate::systemd_version::compatibility_for(host, introduced);
     };
     gate(&mut finding);
     gate(&mut capability_finding);
@@ -263,7 +260,16 @@ pub fn run_analysis_from_fixture_with_context(
     }
     let observed_pids = fixture.observed_pids();
     let observed_cgroups = fixture.observed_cgroups();
-    let report_bytes = serialize_output(&findings, host, known_gaps, &observed_cgroups)?;
+    let event_loss = EventLoss::from_counts(fixture.seen_events(), fixture.dropped_events());
+    let report_bytes = serialize_output(
+        &findings,
+        host,
+        known_gaps,
+        &observed_cgroups,
+        context,
+        &actionability,
+        event_loss,
+    )?;
     Ok(OutputSummary {
         finding,
         capability_finding,
@@ -329,37 +335,4 @@ fn aggregate_evidence(
         );
     }
     Ok(bundle)
-}
-
-fn derive_candidate(
-    bundle: &AddressFamilyBundle,
-    visibility: Capability,
-    compatibility: &CompatibilityRecord,
-) -> Result<Finding, Error> {
-    let finding = recommend_restrict_address_families(bundle, visibility, compatibility)
-        .map_err(|e| phase_failed("recommend", e))?;
-    tracing::info!(
-        target: "sysdhardener.analysis",
-        phase = "recommend",
-        directive = %finding.directive(),
-        "candidate derived"
-    );
-    if matches!(
-        visibility,
-        Capability::DegradedNonRoot | Capability::Unknown
-    ) {
-        tracing::warn!(target: "sysdhardener.analysis", phase = "recommend", visibility = ?visibility, "degraded visibility; complete observation cannot be established");
-    }
-    if finding.coverage() == CoverageQuality::Degraded {
-        tracing::warn!(target: "sysdhardener.analysis", phase = "recommend", coverage = ?finding.coverage(), "effective coverage is degraded; absence remains provisional");
-    }
-    tracing::debug!(
-        target: "sysdhardener.analysis",
-        phase = "recommend",
-        basis = ?finding.basis(),
-        provisional = ?finding.provisional(),
-        recommended_families = ?finding.recommended_families(),
-        "mapping decision"
-    );
-    Ok(finding)
 }

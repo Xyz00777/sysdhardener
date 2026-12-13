@@ -17,6 +17,8 @@
 
 use std::process::Command;
 
+use crate::compatibility::SystemdCompatibility;
+
 /// A parsed systemd version (`major[.minor...]`, e.g. 255).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SystemdVersion {
@@ -63,6 +65,22 @@ pub const fn directive_supported(host: Option<SystemdVersion>, introduced_in_maj
     match host {
         Some(host) => host.major >= introduced_in_major,
         None => true,
+    }
+}
+
+/// Classify directive compatibility without collapsing an unresolved
+/// host into "supported".
+#[must_use]
+pub const fn compatibility_for(
+    host: Option<SystemdVersion>,
+    introduced_in_major: Option<u32>,
+) -> SystemdCompatibility {
+    match host {
+        None => SystemdCompatibility::Unknown,
+        Some(host) => match introduced_in_major {
+            Some(introduced) if host.major < introduced => SystemdCompatibility::Unsupported,
+            Some(_) | None => SystemdCompatibility::Supported,
+        },
     }
 }
 

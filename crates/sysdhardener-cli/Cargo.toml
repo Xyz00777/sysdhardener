@@ -36,7 +36,7 @@ optional = true
 assert_cmd = { workspace = true }
 predicates = { workspace = true }
 # Test-only fixtures: unique process-private tempdirs, and direct
-# JSON inspection of the report envelope v1. The library already
+# JSON inspection of the report envelope v2. The library already
 # pulls serde_json in; the CLI only needs it for the test file.
 tempfile = { version = "3", default-features = false }
 serde_json = { workspace = true }

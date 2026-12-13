@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use sysdhardener_core::{
     AnalysisInput, Capability, CompatibilityRecord, DetailedEntry, Report, RestrictAddressFamilies,
-    run_analysis, serialize_report_v1,
+    run_analysis, serialize_report_v2,
 };
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -208,7 +208,7 @@ fn recommendation_output_identical_across_all_log_levels() {
             run_analysis(&input).expect("analysis must succeed at every level")
         });
         let report =
-            serialize_report_v1(&Report::with_findings(&[output.finding])).expect("serialize");
+            serialize_report_v2(&Report::with_findings(&[output.finding])).expect("serialize");
         surfaces.push((
             report,
             output.detailed.entries().to_vec(),

@@ -15,8 +15,9 @@
 
 use serde::Serialize;
 use sysdhardener_core::{
-    AddressFamily, ContradictionCondition, CoverageQuality, EventOutcome, EvidenceDomain,
-    FindingBasis, ProvisionalStatus, SupportStatus, ValidationProcedure, VerificationStatus,
+    AddressFamily, ContradictionCondition, CoverageQuality, CoverageState, EventOutcome,
+    EvidenceDomain, ExecutionContext, FindingBasis, ProvisionalStatus, SupportStatus,
+    SystemdCompatibility, TargetStatus, ValidationProcedure, VerificationStatus,
 };
 
 const SCHEMAS_DOC: &str = include_str!("../../../docs/schemas.md");
@@ -120,7 +121,7 @@ fn sorted(mut values: Vec<String>) -> Vec<String> {
 
 #[test]
 fn fixture_doc_tag_table_matches_serde_tags() {
-    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v1");
+    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v2");
     let rows: Vec<(&str, Vec<&str>)> = tag_table(fixture_doc);
     assert_eq!(
         rows.len(),
@@ -158,15 +159,39 @@ fn fixture_doc_tag_table_matches_serde_tags() {
 
 #[test]
 fn report_doc_tag_table_matches_serde_tags() {
-    let report_doc = schema_section("## Report envelope v1", "## Concise projection");
+    let report_doc = schema_section("## Report envelope v2", "## Concise projection");
     let rows: Vec<(&str, Vec<&str>)> = tag_table(report_doc);
     assert_eq!(
         rows.len(),
-        9,
-        "report doc must table exactly nine tag fields"
+        13,
+        "report doc must table exactly thirteen tag fields"
     );
     for (field, tags) in rows {
         let expected: Vec<String> = match field {
+            "execution_context" => unit_tags(&[
+                ExecutionContext::Fixture,
+                ExecutionContext::LiveObserved,
+                ExecutionContext::AttachObserved,
+                ExecutionContext::CgroupObserved,
+            ]),
+            "target_status.kind" => kind_tags(&[
+                TargetStatus::Exited { code: 0 },
+                TargetStatus::Signaled { signal: 15 },
+                TargetStatus::Unknown,
+                TargetStatus::NotApplicable,
+            ]),
+            "coverage[].state" => unit_tags(&[
+                CoverageState::Complete,
+                CoverageState::Partial,
+                CoverageState::Unknown,
+                CoverageState::Missing,
+                CoverageState::NotApplicable,
+            ]),
+            "systemd_compatibility" => unit_tags(&[
+                SystemdCompatibility::Supported,
+                SystemdCompatibility::Unsupported,
+                SystemdCompatibility::Unknown,
+            ]),
             "provisional" => unit_tags(&[ProvisionalStatus::Provisional]),
             "validation_procedure" => unit_tags(&[ValidationProcedure::ConfirmNoOutOfSetUse]),
             "coverage" => unit_tags(&[

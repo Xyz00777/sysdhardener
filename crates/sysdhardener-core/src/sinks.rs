@@ -16,8 +16,8 @@
 //!   setting line per finding. The concise view is the
 //!   projection's lines, joined by `\n` and terminated by a
 //!   trailing newline.
-//! - [`JsonFileSink`] writes the report envelope v1 (see
-//!   [`serialize_report_v1`]) byte-for-byte, preserving every
+//! - [`JsonFileSink`] writes the report envelope v2 (see
+//!   [`serialize_report_v2`]) byte-for-byte, preserving every
 //!   typed provenance / uncertainty field through the wire
 //!   round-trip.
 //!
@@ -40,7 +40,7 @@ use crate::concise_render::render_concise;
 use crate::error::{Error, SinkWriteFailure};
 use crate::finding::Finding;
 use crate::ports::OutputSink;
-use crate::report::{Report, serialize_report_v1};
+use crate::report::{Report, serialize_report_v2};
 use crate::sinks_render::render_detailed;
 
 /// A sink that writes the detailed findings list to a file.
@@ -172,7 +172,7 @@ impl OutputSink for ConciseFileSink {
     }
 }
 
-/// A sink that writes the report envelope v1 JSON to a file.
+/// A sink that writes the report envelope v2 JSON to a file.
 #[derive(Debug)]
 pub struct JsonFileSink {
     path: PathBuf,
@@ -181,7 +181,7 @@ pub struct JsonFileSink {
 
 impl JsonFileSink {
     /// Build a `JsonFileSink` from already-serialized report
-    /// envelope v1 wire bytes. Construction stores the bytes; the
+    /// envelope v2 wire bytes. Construction stores the bytes; the
     /// [`OutputSink::write`] call only performs I/O.
     #[must_use]
     pub fn from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> Self {
@@ -192,8 +192,8 @@ impl JsonFileSink {
     }
 
     /// Build a `JsonFileSink` that will serialize the given report
-    /// as report envelope v1 wire bytes and write them to `path`.
-    /// The bytes are produced by [`serialize_report_v1`] at
+    /// as report envelope v2 wire bytes and write them to `path`.
+    /// The bytes are produced by [`serialize_report_v2`] at
     /// construction time.
     ///
     /// # Errors
@@ -201,7 +201,7 @@ impl JsonFileSink {
     /// unsupported schema version, or [`Error::ReportSerialize`] if
     /// `serde_json` itself fails.
     pub fn new(path: &std::path::Path, report: &Report<'_>) -> Result<Self, Error> {
-        let bytes: Vec<u8> = serialize_report_v1(report)?;
+        let bytes: Vec<u8> = serialize_report_v2(report)?;
         Ok(Self {
             path: path.to_path_buf(),
             bytes,

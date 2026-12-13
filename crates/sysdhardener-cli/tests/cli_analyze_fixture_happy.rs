@@ -138,7 +138,7 @@ fn missing_output_dir_is_created_automatically() {
 }
 
 #[test]
-fn json_opt_in_writes_report_envelope_v1_with_schema_version() {
+fn json_opt_in_writes_report_envelope_v2_with_schema_version() {
     let dir = unique_tempdir("json");
     let json_path = dir.path().join("report.json");
     Command::new(binary_path())
@@ -157,8 +157,8 @@ fn json_opt_in_writes_report_envelope_v1_with_schema_version() {
         value
             .get("schema_version")
             .and_then(serde_json::Value::as_u64),
-        Some(1),
-        "report envelope schema_version must be 1, got: {value}"
+        Some(2),
+        "report envelope schema_version must be 2, got: {value}"
     );
     let findings = value
         .get("findings")

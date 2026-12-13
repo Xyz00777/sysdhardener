@@ -25,7 +25,7 @@ use std::fs;
 use sysdhardener_core::{
     AddressFamily, CONCISE_WARNING, Capability, ConciseProjection, DetailedProjection, Finding,
     Report, RestrictAddressFamilies, aggregate_address_family_evidence, parse_fixture_v1,
-    project_concise, project_detailed, recommend_restrict_address_families, serialize_report_v1,
+    project_concise, project_detailed, recommend_restrict_address_families, serialize_report_v2,
 };
 
 fn recommend(path: &str, visibility: Capability) -> Finding {
@@ -238,17 +238,17 @@ fn detailed_projection_empty_findings_is_empty() {
 }
 
 #[test]
-fn report_v1_round_trip_with_findings_then_projections() {
+fn report_v2_round_trip_with_findings_then_projections() {
     let happy = recommend_happy();
     let findings = [happy];
     let report: Report<'_> = Report::with_findings(&findings);
-    let bytes: Vec<u8> = serialize_report_v1(&report).expect("report must serialize");
+    let bytes: Vec<u8> = serialize_report_v2(&report).expect("report must serialize");
     let value: serde_json::Value = serde_json::from_slice(&bytes).expect("valid JSON");
     assert_eq!(
         value
             .get("schema_version")
             .and_then(serde_json::Value::as_i64),
-        Some(1)
+        Some(2)
     );
     let detailed: DetailedProjection = project_detailed(report.findings());
     let concise: ConciseProjection = project_concise(report.findings()).expect("projection");

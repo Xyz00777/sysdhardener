@@ -7,7 +7,9 @@
     reason = "tests use direct assertions on the public version-gate contract"
 )]
 
-use sysdhardener_core::{SystemdVersion, directive_introduced_in, directive_supported};
+use sysdhardener_core::{
+    SystemdCompatibility, SystemdVersion, directive_introduced_in, directive_supported,
+};
 
 #[test]
 fn parses_canonical_systemd_version_line() {
@@ -129,10 +131,9 @@ fn restrict_address_families_is_unsupported_before_211_and_supported_at_211() {
 
 #[test]
 fn fixture_analysis_gates_findings_by_host_version() {
-    // The fixture path runs the same engine as the live observer; the
-    // host version gates each finding's host_supported flag. A v200
-    // host must flag every v235+ directive as unsupported; a v255
-    // host must support them all.
+    // The fixture path runs the same engine as the live observer. A v200
+    // host must flag every v235+ directive as unsupported; a v255 host
+    // must support them all; an unresolved host must stay unknown.
     use sysdhardener_core::{
         Capability, Fixture, RestrictAddressFamilies, parse_fixture_v1, run_analysis_from_fixture,
     };
@@ -151,8 +152,9 @@ fn fixture_analysis_gates_findings_by_host_version() {
     )
     .expect("analysis with old host");
     for finding in &old_host.findings {
-        assert!(
-            !finding.host_supported(),
+        assert_eq!(
+            finding.systemd_compatibility(),
+            SystemdCompatibility::Unsupported,
             "v200 host must flag {} as unsupported",
             finding.directive()
         );
@@ -168,8 +170,9 @@ fn fixture_analysis_gates_findings_by_host_version() {
     )
     .expect("analysis with new host");
     for finding in &new_host.findings {
-        assert!(
-            finding.host_supported(),
+        assert_eq!(
+            finding.systemd_compatibility(),
+            SystemdCompatibility::Supported,
             "v255 host must support {}",
             finding.directive()
         );
@@ -179,9 +182,10 @@ fn fixture_analysis_gates_findings_by_host_version() {
         run_analysis_from_fixture(&fixture, Capability::ExpectedRoot, &compat, 10, None, &[])
             .expect("analysis without host");
     for finding in &no_host.findings {
-        assert!(
-            finding.host_supported(),
-            "no host must be conservative (support {})",
+        assert_eq!(
+            finding.systemd_compatibility(),
+            SystemdCompatibility::Unknown,
+            "no host must remain unknown for {}",
             finding.directive()
         );
     }

@@ -103,7 +103,7 @@ fn json_only_opt_in_writes_report_envelope_and_nothing_else() {
         report
             .get("schema_version")
             .and_then(serde_json::Value::as_u64),
-        Some(1)
+        Some(2)
     );
     let finding = report
         .get("findings")

@@ -159,6 +159,18 @@ impl EvidenceContext {
         }
     }
 
+    /// A spawned target whose observation window ended before its
+    /// termination was observed.
+    #[must_use]
+    pub const fn live_observed_incomplete() -> Self {
+        Self {
+            execution_context: ExecutionContext::LiveObserved,
+            process_tree: CoverageState::Partial,
+            target_status: CoverageState::Unknown,
+            target_outcome: TargetStatus::Unknown,
+        }
+    }
+
     /// An attached target: the existing process tree is not yet complete.
     #[must_use]
     pub const fn attach_observed() -> Self {

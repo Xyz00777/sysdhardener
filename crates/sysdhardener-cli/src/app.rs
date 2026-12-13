@@ -129,11 +129,17 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         "live observation complete"
     );
     let fixture = crate::live_capture::ptrace_fixture(events, stats, false);
+    let context = if matches!(target_status, sysdhardener_core::TargetStatus::Unknown) {
+        EvidenceContext::live_observed_incomplete()
+    } else {
+        EvidenceContext::live_observed()
+    }
+    .with_target_outcome(target_status);
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
-        EvidenceContext::live_observed().with_target_outcome(target_status),
+        context,
     ) {
         Ok(summary) => summary,
         Err(error) => return classify_analysis_error(error),

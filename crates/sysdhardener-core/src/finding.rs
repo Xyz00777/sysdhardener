@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 use crate::capability::LinuxCapability;
+use crate::evidence::EvidenceDomain;
 use crate::fixture::{AddressFamily, CoverageQuality};
 use crate::recommendation::CompatibilityRisk;
 use crate::recommendation::{
@@ -37,6 +38,8 @@ pub struct Finding {
     /// projections and the report serialize this flag so the machine
     /// record explains why a directive was or was not emitted.
     pub(crate) host_supported: bool,
+    pub(crate) evidence_domain: EvidenceDomain,
+    pub(crate) evidence_sufficient: bool,
     pub(crate) recommended_value: Option<String>,
     pub(crate) provisional: ProvisionalStatus,
     pub(crate) coverage: CoverageQuality,
@@ -158,6 +161,19 @@ impl Finding {
     pub const fn host_supported(&self) -> bool {
         self.host_supported
     }
+
+    /// The evidence domain that supports this directive.
+    #[must_use]
+    pub const fn evidence_domain(&self) -> EvidenceDomain {
+        self.evidence_domain
+    }
+
+    /// Whether this directive's evidence domain is sufficient for
+    /// actionable configuration output.
+    #[must_use]
+    pub const fn evidence_sufficient(&self) -> bool {
+        self.evidence_sufficient
+    }
 }
 
 fn collect_capability_source_ids(events: &[crate::observed_event::ObservedEvent]) -> Vec<SourceId> {
@@ -195,6 +211,8 @@ pub fn recommend_ambient_capabilities_finding(
         not_observed_families: Vec::new(),
         recommended_capabilities: recommended,
         host_supported: true,
+        evidence_domain: EvidenceDomain::Capabilities,
+        evidence_sufficient: coverage == CoverageQuality::Complete && !event_loss.has_loss(),
         recommended_value: None,
         provisional: ProvisionalStatus::Provisional,
         coverage,
@@ -241,6 +259,8 @@ pub fn recommend_capability_bounding_set_finding(
         not_observed_families: Vec::new(),
         recommended_capabilities: recommended,
         host_supported: true,
+        evidence_domain: EvidenceDomain::Capabilities,
+        evidence_sufficient: coverage == CoverageQuality::Complete && !event_loss.has_loss(),
         recommended_value: None,
         provisional: ProvisionalStatus::Provisional,
 

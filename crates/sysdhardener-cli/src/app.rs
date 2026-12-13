@@ -33,6 +33,7 @@ use std::process::{Command, ExitCode};
 use sysdhardener_core::AnalysisInput;
 use sysdhardener_core::CapabilityProbe;
 use sysdhardener_core::CompatibilityRecord;
+use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::Fixture;
 use sysdhardener_core::OutputSink;
 use sysdhardener_core::OutputSummary;
@@ -42,7 +43,7 @@ use sysdhardener_core::RestrictAddressFamilies;
 use sysdhardener_core::SystemdVersion;
 use sysdhardener_core::attempt_all_sinks;
 use sysdhardener_core::exit_code_to_u8;
-use sysdhardener_core::run_analysis_from_fixture;
+use sysdhardener_core::run_analysis_from_fixture_with_context;
 use sysdhardener_core::usage_exit_code;
 use sysdhardener_observer::observe_pid_with_duration;
 
@@ -141,6 +142,7 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         args.max_trace_events,
         host_version,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
+        EvidenceContext::live_observed(),
     ) {
         Ok(summary) => summary,
         Err(error) => return classify_analysis_error(error),
@@ -193,6 +195,7 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
         args.max_trace_events,
         host_version,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
+        EvidenceContext::attach_observed(),
     ) {
         Ok(summary) => summary,
         Err(error) => return classify_analysis_error(error),
@@ -204,6 +207,10 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
 /// Run the shared analysis and compatibility-warning path for live evidence.
 /// The caller supplies the observer-specific gap list; ptrace supplies its
 /// known undelivered syscalls while eBPF supplies an empty list.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the shared live-analysis seam keeps fixture, visibility, compatibility, host, gaps, and context explicit"
+)]
 pub(crate) fn analyze_observed_fixture(
     fixture: &Fixture,
     visibility: sysdhardener_core::Capability,
@@ -211,14 +218,16 @@ pub(crate) fn analyze_observed_fixture(
     raw_event_log_limit: usize,
     host_version: Option<SystemdVersion>,
     known_gaps: &[&'static str],
+    context: EvidenceContext,
 ) -> Result<OutputSummary, sysdhardener_core::Error> {
-    let summary = run_analysis_from_fixture(
+    let summary = run_analysis_from_fixture_with_context(
         fixture,
         visibility,
         compatibility,
         raw_event_log_limit,
         host_version,
         known_gaps,
+        context,
     )?;
 
     for finding in &summary.findings {

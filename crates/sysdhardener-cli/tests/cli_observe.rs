@@ -30,7 +30,7 @@ fn target_binary() -> std::path::PathBuf {
 }
 
 #[test]
-fn observe_writes_findings_and_hardening_conf_exits_zero() {
+fn observe_writes_findings_and_withholds_incomplete_hardening_conf() {
     let dir = unique_tempdir("observe");
     let output = Command::new(binary_path())
         .arg("observe")
@@ -64,14 +64,23 @@ fn observe_writes_findings_and_hardening_conf_exits_zero() {
         findings_text.contains("known_gaps: [getpeername, setpriority]"),
         "findings.txt must contain known_gaps even without --show-pids, got: {findings_text}"
     );
-    let conf_text = std::fs::read_to_string(&hardening).expect("hardening.conf readable");
     assert!(
-        conf_text.contains("RestrictAddressFamilies="),
-        "hardening.conf must be a settings line, got: {conf_text}"
+        findings_text.contains("evidence_sufficient: false"),
+        "findings.txt must record the withheld sufficiency, got: {findings_text}"
     );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("actionable configuration withheld"),
+        "stderr must explain the refusal, got: {stderr}"
+    );
+    let conf_text = std::fs::read_to_string(&hardening).expect("hardening.conf readable");
     assert!(
         conf_text.contains("# WARNING:"),
         "hardening.conf must open with the concise warning, got: {conf_text}"
+    );
+    assert!(
+        !conf_text.contains("RestrictAddressFamilies="),
+        "incomplete live evidence must withhold settings, got: {conf_text}"
     );
 }
 
@@ -201,8 +210,12 @@ fn observe_forwards_sigterm_on_stop_and_writes_output() {
     let conf_text = std::fs::read_to_string(dir.path().join("hardening.conf"))
         .expect("hardening.conf readable");
     assert!(
-        conf_text.contains("RestrictAddressFamilies="),
-        "hardening.conf must contain the recommendation, got: {conf_text}"
+        conf_text.contains("# WARNING:"),
+        "hardening.conf must contain the warning line, got: {conf_text}"
+    );
+    assert!(
+        !conf_text.contains("RestrictAddressFamilies="),
+        "incomplete live evidence must withhold settings, got: {conf_text}"
     );
 }
 

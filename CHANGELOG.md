@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1]
+
+- Gate actionable hardening output on evidence sufficiency. Incomplete or degraded observations now preserve detailed findings and JSON reports while withholding actionable settings.
+- Record the evidence domain and sufficiency state on every finding, detailed entry, and JSON report.
+- Refresh locked dependencies to clear yanked releases and reported security advisories.
+- Add a pre-push release metadata guard for version bumps and changelog entries.
+
 ## [0.3.0]
 
 - Add automated demo and evaluation harness with web frontend simulation for university portal scenarios.

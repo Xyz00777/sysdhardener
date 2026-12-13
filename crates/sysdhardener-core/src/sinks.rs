@@ -36,11 +36,12 @@ use std::io::{BufWriter, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 
+use crate::concise_render::render_concise;
 use crate::error::{Error, SinkWriteFailure};
 use crate::finding::Finding;
 use crate::ports::OutputSink;
 use crate::report::{Report, serialize_report_v1};
-use crate::sinks_render::{render_concise, render_detailed};
+use crate::sinks_render::render_detailed;
 
 /// A sink that writes the detailed findings list to a file.
 #[derive(Debug)]

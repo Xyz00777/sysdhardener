@@ -80,11 +80,11 @@ fn version_exits_zero_prints_semver() {
 }
 
 #[test]
-fn default_invocation_writes_findings_and_hardening_conf_exits_zero() {
+fn default_invocation_writes_findings_and_withholds_incomplete_config() {
     let dir = unique_tempdir("default");
     Command::new(binary_path())
         .arg("analyze-fixture")
-        .arg(fixture_path("happy.json"))
+        .arg(fixture_path("degraded.json"))
         .arg("--output-dir")
         .arg(dir.path())
         .assert()
@@ -101,14 +101,18 @@ fn default_invocation_writes_findings_and_hardening_conf_exits_zero() {
         findings_text.contains("RestrictAddressFamilies"),
         "findings.txt must mention the directive, got: {findings_text}"
     );
-    let conf_text = std::fs::read_to_string(&hardening).expect("hardening.conf readable");
     assert!(
-        conf_text.contains("RestrictAddressFamilies="),
-        "hardening.conf must be a settings line, got: {conf_text}"
+        findings_text.contains("evidence_sufficient: false"),
+        "findings.txt must record the withheld sufficiency, got: {findings_text}"
     );
+    let conf_text = std::fs::read_to_string(&hardening).expect("hardening.conf readable");
     assert!(
         conf_text.contains("# WARNING:"),
         "hardening.conf must open with the concise warning, got: {conf_text}"
+    );
+    assert!(
+        !conf_text.contains("RestrictAddressFamilies="),
+        "incomplete evidence must withhold actionable settings, got: {conf_text}"
     );
 }
 

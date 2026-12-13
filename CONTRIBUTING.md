@@ -125,6 +125,22 @@ This script verifies all 7 project gates in sequence:
 
 If all 7 gates pass, your contribution is ready for review!
 
+### Pre-push release guard
+
+The repository ships [`scripts/pre-push-check.sh`](scripts/pre-push-check.sh) to catch release metadata failures before pushing. For every non-`main` branch it:
+
+1. fetches `origin/main`;
+2. verifies the current branch contains `origin/main`;
+3. runs `scripts/check-release-metadata.py` against `origin/main`.
+
+Point your `pre-push` hook at the script, or run it manually before pushing:
+
+```sh
+./scripts/pre-push-check.sh
+```
+
+Use `git push --no-verify` for intentionally unversioned WIP pushes.
+
 ---
 
 ## 7. Commit Messages

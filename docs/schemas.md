@@ -60,6 +60,8 @@ The JSON report is output-only and is written with `--json`. It always carries
 | `not_observed_families` | array | yes | Known families not observed. |
 | `recommended_capabilities` | array | yes | Capability drop/grant candidate values. |
 | `host_supported` | boolean | yes | Runtime compatibility result. |
+| `evidence_domain` | enum string | yes | Evidence domain supporting the directive. |
+| `evidence_sufficient` | boolean | yes | Whether the domain is complete enough for actionable output. |
 | `recommended_value` | string or null | no | Explicit recommended setting value for value directives. |
 | `provisional` | enum string | yes | Always `provisional`. |
 | `coverage` | enum string | yes | `complete`, `degraded`, or `unknown`. |
@@ -88,6 +90,7 @@ The JSON report is output-only and is written with `--json`. It always carries
 | `provisional` | `provisional` |
 | `validation_procedure` | `confirm_no_out_of_set_use` |
 | `coverage` | `complete`, `degraded`, `unknown` |
+| `evidence_domain` | `address_families`, `capabilities`, `filesystem`, `process_tree`, `target_status`, `event_loss` |
 | `support` | `supported`, `unknown` |
 | `verification` | `verified`, `unverified`, `unknown` |
 | `basis.kind` | `absence`, `observation` |

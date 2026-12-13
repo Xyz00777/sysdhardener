@@ -102,6 +102,8 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
         not_observed_families: finding.not_observed_families().to_vec(),
         recommended_capabilities: finding.recommended_capabilities().to_vec(),
         host_supported: finding.host_supported(),
+        evidence_domain: finding.evidence_domain(),
+        evidence_sufficient: finding.evidence_sufficient(),
         recommended_value: finding.recommended_value().map(ToOwned::to_owned),
         provisional: finding.provisional(),
         coverage: finding.coverage(),

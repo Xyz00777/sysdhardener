@@ -51,6 +51,8 @@ pub const fn finding_synthetic_for_test(
         not_observed_families,
         recommended_capabilities: Vec::new(),
         host_supported: true,
+        evidence_domain: crate::evidence::EvidenceDomain::AddressFamilies,
+        evidence_sufficient: true,
         recommended_value: None,
         provisional: ProvisionalStatus::Provisional,
 

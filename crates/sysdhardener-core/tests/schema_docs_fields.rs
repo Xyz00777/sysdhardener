@@ -211,8 +211,8 @@ fn parsed_source_fields_are_sane() {
     let finding = struct_fields(FINDING_SRC, "Finding");
     assert_eq!(
         finding.len(),
-        16,
-        "Finding must carry the 16 documented fields: {finding:?}"
+        18,
+        "Finding must carry the 18 documented fields: {finding:?}"
     );
     let report = struct_fields(REPORT_SRC, "ReportWireV1");
     assert_eq!(

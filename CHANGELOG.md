@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0]
+
+- Add report schema v2 with execution context, tri-state systemd compatibility, per-domain coverage, target status, and event-loss metadata.
+- Write artifacts atomically with explicit `0600` permissions, same-directory temporary files, and symlink refusal.
+- Bound live capture by event count, estimated bytes, and observation duration; record dropped events and capture truncation, and keep truncated live runs inconclusive.
+- Document least-privilege operation by mode and return typed ptrace/eBPF privilege refusals without changing target identity.
+- Replace unsafe demo credentials with key-only disposable-VM instructions and add a CI secret scan.
+- Add partial-attach, target-crash, privilege-refusal, and fixed-seed parser/decoder fuzz regressions.
+
 ## [0.3.1]
 
 - Gate actionable hardening output on evidence sufficiency. Incomplete or degraded observations now preserve detailed findings and JSON reports while withholding actionable settings.

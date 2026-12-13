@@ -28,6 +28,7 @@ mod analysis;
 mod analysis_evidence;
 mod analysis_output;
 mod analysis_recommend;
+mod atomic_write;
 mod capability;
 mod compatibility;
 mod concise_render;

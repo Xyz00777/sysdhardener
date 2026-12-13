@@ -21,23 +21,20 @@
 //!   typed provenance / uncertainty field through the wire
 //!   round-trip.
 //!
-//! Each adapter's [`OutputSink::write`] runs a
-//! create / `write_all` / `sync_all` sequence against the
-//! caller-selected path. The three failures are surfaced as
-//! distinct discriminants on the
-//! [`Error::SinkWriteFailed::kind`] field, so the caller
-//! can match on the kind without parsing prose. The
-//! adapter does not re-read the file to "verify" the write:
-//! the file system's successful return from `write_all` and
-//! `sync_all` is the contract.
+//! Each adapter's [`OutputSink::write`] writes a `0600` temporary file
+//! in the destination directory, syncs it, and atomically renames it
+//! over the destination. A failed write leaves the previous artifact
+//! intact. Failures are surfaced as distinct discriminants on the
+//! [`Error::SinkWriteFailed::kind`] field, so the caller can match on
+//! the kind without parsing prose. The adapter does not re-read the
+//! file to "verify" the write: the file system's successful return from
+//! `write_all`, `sync_all`, and `rename` is the contract.
 
-use std::fs::File;
-use std::io::{BufWriter, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 
+use crate::atomic_write::write_bytes;
 use crate::concise_render::render_concise;
-use crate::error::{Error, SinkWriteFailure};
+use crate::error::Error;
 use crate::finding::Finding;
 use crate::ports::OutputSink;
 use crate::report::{Report, serialize_report_v2};
@@ -226,82 +223,5 @@ impl OutputSink for JsonFileSink {
     }
     fn destination(&self) -> PathBuf {
         self.path.clone()
-    }
-}
-
-/// Open the destination file and write the pre-serialized bytes,
-/// flushing the file before returning. Each step surfaces its
-/// failure as a distinct `SinkWriteFailure` discriminant so the
-/// caller can tell create from write from flush from "destination
-/// is a directory". The successful return from `sync_all` is the
-/// only verification; the sink does not re-read the file.
-///
-/// The destination is opened with `O_NOFOLLOW` so a pre-placed
-/// symlink in an attacker-writable directory cannot redirect the
-/// write. The tool is expected to run as root, where a symlink-
-/// following write would clobber an arbitrary host path.
-fn write_bytes(path: &std::path::Path, sink: &'static str, bytes: &[u8]) -> Result<(), Error> {
-    let file: File = open_destination(path).map_err(|error| Error::SinkWriteFailed {
-        sink,
-        path: path.to_path_buf(),
-        kind: classify_open_failure(path, &error),
-    })?;
-    let mut writer = BufWriter::new(file);
-    writer
-        .write_all(bytes)
-        .map_err(|error| Error::SinkWriteFailed {
-            sink,
-            path: path.to_path_buf(),
-            kind: SinkWriteFailure::Write {
-                io: error.to_string(),
-            },
-        })?;
-    let file = writer
-        .into_inner()
-        .map_err(|error| Error::SinkWriteFailed {
-            sink,
-            path: path.to_path_buf(),
-            kind: SinkWriteFailure::Flush {
-                io: format!("writer into_inner: {error}"),
-            },
-        })?;
-    file.sync_all().map_err(|error| Error::SinkWriteFailed {
-        sink,
-        path: path.to_path_buf(),
-        kind: SinkWriteFailure::Flush {
-            io: error.to_string(),
-        },
-    })?;
-    Ok(())
-}
-
-/// Open the destination for write with `O_NOFOLLOW`.
-/// `File::create` follows symlinks; the explicit `OpenOptions` with
-/// `O_NOFOLLOW` (via `libc`) refuses to follow one. A pre-existing
-/// regular file is truncated and rewritten (idempotent re-run), so
-/// the open mirrors `File::create` semantics minus symlink-following.
-fn open_destination(path: &std::path::Path) -> std::io::Result<File> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)
-}
-
-/// Classify an open failure into the categorized [`SinkWriteFailure`].
-/// The destination is re-stat'ed (non-following) so a symlink and a
-/// directory are told apart from the generic create failure.
-fn classify_open_failure(path: &std::path::Path, error: &std::io::Error) -> SinkWriteFailure {
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => SinkWriteFailure::Symlink {
-            io: error.to_string(),
-        },
-        Ok(metadata) if metadata.is_dir() => SinkWriteFailure::PathIsDirectory {
-            io: error.to_string(),
-        },
-        _ => SinkWriteFailure::Create {
-            io: error.to_string(),
-        },
     }
 }

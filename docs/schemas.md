@@ -136,6 +136,18 @@ consumers must move to `schema_version: 2`:
 Unsupported report schema versions are rejected with the typed
 `SchemaUnknown` error (exit code 3).
 
+### Artifact handling
+
+All file sinks (`findings.txt`, `hardening.conf`, and `report.json`) write a
+temporary file in the destination directory with mode `0600`, sync it, and
+atomically rename it over the destination. A failed write leaves the previous
+artifact intact; a pre-placed symlink is refused rather than followed.
+
+The report can contain sensitive operational data: observed pids, cgroup paths,
+filesystem paths, command arguments, service names, and compatibility/provenance
+metadata. Treat generated artifacts as host-confidential and review them before
+sharing. The `0600` mode limits local disclosure but does not redact the content.
+
 ## Concise projection
 
 The first line is exactly:

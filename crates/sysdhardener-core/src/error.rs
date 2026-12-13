@@ -264,12 +264,17 @@ pub enum SinkWriteFailure {
         /// The underlying `std::io::Error` `Display` text.
         io: String,
     },
-    /// The destination path is a symbolic link. The sink opens the
-    /// destination with `O_NOFOLLOW` so a pre-placed symlink in an
-    /// attacker-writable directory cannot redirect the write (the
-    /// tool is expected to run as root, where symlink-following
+    /// The destination path is a symbolic link. The sink refuses to
+    /// replace a symlink so a pre-placed link cannot redirect the write
+    /// (the tool is expected to run as root, where symlink-following
     /// writes would clobber an arbitrary host path).
     Symlink {
+        /// The underlying `std::io::Error` `Display` text.
+        io: String,
+    },
+    /// The synced temporary artifact could not be renamed over the
+    /// destination. The previous destination remains intact.
+    Rename {
         /// The underlying `std::io::Error` `Display` text.
         io: String,
     },
@@ -287,6 +292,7 @@ impl fmt::Display for SinkWriteFailure {
             Self::Symlink { io } => {
                 write!(formatter, "destination is a symbolic link: {io}")
             }
+            Self::Rename { io } => write!(formatter, "rename failed: {io}"),
         }
     }
 }

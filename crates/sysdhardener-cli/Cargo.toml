@@ -1,11 +1,11 @@
 [package]
 name = "sysdhardener-cli"
-version = "0.4.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "CLI binary for sysdhardener; exposes the deterministic fixture-only analyze-fixture command and maps typed outcomes to process exit codes."
+description = "CLI binary for sysdhardener; observes, captures, merges, and analyzes syscall evidence for provisional systemd hardening recommendations."
 
 [[bin]]
 name = "sysdhardener"

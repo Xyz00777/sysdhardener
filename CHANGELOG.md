@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0]
+
+- Add fixture v2 live capture, deterministic replay, and multi-window merging with event provenance and loss accounting.
+- Add a disposable-VM behavioral matrix for Redis and Python HTTP workloads, including generated drop-ins, fault detection, and rollback.
+- Add a separate nightly eBPF build/loader workflow and bounded libFuzzer smoke targets for fixture and wire decoders.
+- Correct fixture v2 filesystem evidence handling so filesystem events do not invalidate address-family coverage.
+
 ## [0.4.0]
 
 - Add report schema v2 with execution context, tri-state systemd compatibility, per-domain coverage, target status, and event-loss metadata.

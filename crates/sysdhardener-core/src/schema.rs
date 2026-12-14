@@ -63,6 +63,13 @@ impl SchemaVersion {
     pub const fn v1_fixture() -> Self {
         Self(1)
     }
+
+    /// Construct the canonical v2 fixture schema version used for live
+    /// captures and merged observation windows.
+    #[must_use]
+    pub const fn v2_fixture() -> Self {
+        Self(2)
+    }
     /// Return the underlying integer.
     #[must_use]
     pub const fn get(self) -> u32 {

@@ -121,7 +121,7 @@ fn sorted(mut values: Vec<String>) -> Vec<String> {
 
 #[test]
 fn fixture_doc_tag_table_matches_serde_tags() {
-    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v2");
+    let fixture_doc = schema_section("## Fixture envelopes (v1 and v2)", "## Report envelope v2");
     let rows: Vec<(&str, Vec<&str>)> = tag_table(fixture_doc);
     assert_eq!(
         rows.len(),

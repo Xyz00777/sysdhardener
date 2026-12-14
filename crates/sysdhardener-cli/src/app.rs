@@ -54,7 +54,6 @@ use crate::cli::AttachArgs;
 use crate::cli::ObserveArgs;
 use crate::outcome_map::render_outcome;
 use crate::sinks_select::SinkSelection;
-use crate::sinks_select::build_sinks;
 
 /// Run one `analyze-fixture` invocation and return the typed
 /// `ProcessOutcome`. The function performs no process-exit and
@@ -90,7 +89,7 @@ pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
         }
     };
 
-    finalize_summary(&summary, &SinkSelection::from_analyze(args))
+    crate::finalize::finalize_summary(&summary, &SinkSelection::from_analyze(args), None)
 }
 
 /// Run one `observe` invocation: spawn the given command under the
@@ -128,7 +127,12 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         capture_limit = ?stats.limit_hit(),
         "live observation complete"
     );
-    let fixture = crate::live_capture::ptrace_fixture(events, stats, false);
+    let fixture = crate::live_capture::ptrace_fixture(
+        crate::live_capture::window_id(args.capture_fixture.as_deref(), "live-observer"),
+        events,
+        stats,
+        false,
+    );
     let context = if matches!(target_status, sysdhardener_core::TargetStatus::Unknown) {
         EvidenceContext::live_observed_incomplete()
     } else {
@@ -145,7 +149,11 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         Err(error) => return classify_analysis_error(error),
     };
 
-    finalize_summary(&summary, &SinkSelection::from_observe(args))
+    crate::finalize::finalize_summary(
+        &summary,
+        &SinkSelection::from_observe(args),
+        args.capture_fixture.as_deref().map(|path| (path, &fixture)),
+    )
 }
 
 /// Run one `attach` invocation: attach to an already-running process,
@@ -180,7 +188,12 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
         "independent observation complete"
     );
 
-    let fixture = crate::live_capture::ptrace_fixture(events, stats, true);
+    let fixture = crate::live_capture::ptrace_fixture(
+        crate::live_capture::window_id(args.capture_fixture.as_deref(), "attach-observer"),
+        events,
+        stats,
+        true,
+    );
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
@@ -191,7 +204,11 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
         Err(error) => return classify_analysis_error(error),
     };
 
-    finalize_summary(&summary, &SinkSelection::from_attach(args))
+    crate::finalize::finalize_summary(
+        &summary,
+        &SinkSelection::from_attach(args),
+        args.capture_fixture.as_deref().map(|path| (path, &fixture)),
+    )
 }
 
 /// Run the shared analysis and compatibility-warning path for live evidence.
@@ -225,27 +242,11 @@ pub(crate) fn analyze_observed_fixture(
     Ok(summary)
 }
 
-/// Create the selected output directory, build every sink from one summary,
-/// and drive each sink exactly once.
-pub(crate) fn finalize_summary(
-    summary: &OutputSummary,
-    selection: &SinkSelection<'_>,
-) -> ProcessOutcome {
-    if let Err(error) = std::fs::create_dir_all(selection.output_dir) {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::OutputDirUnavailable {
-            context: format!("{error}"),
-        });
-    }
-
-    let sinks = build_sinks(selection, summary);
-    attempt_sinks(&sinks)
-}
-
 /// Read the fixture bytes from disk. The typed `Error::Io` is
 /// constructed with a stable, redacted context string (no
 /// absolute host paths leak into the discriminant) and returned
 /// to the caller as `ProcessOutcome::InvalidInput`.
-fn load_fixture_bytes(path: &Path) -> Result<Vec<u8>, ProcessOutcome> {
+pub(crate) fn load_fixture_bytes(path: &Path) -> Result<Vec<u8>, ProcessOutcome> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(bytes),
         Err(io_error) => Err(ProcessOutcome::InvalidInput(sysdhardener_core::Error::Io {
@@ -282,7 +283,9 @@ pub(crate) const fn classify_analysis_error(error: sysdhardener_core::Error) -> 
         | E::EventIdEmpty { .. }
         | E::Io { .. }
         | E::JsonSyntax { .. }
-        | E::JsonShape(_) => ProcessOutcome::InvalidInput(error),
+        | E::JsonShape(_)
+        | E::MergeEmpty
+        | E::MergeSchemaIncompatible { .. } => ProcessOutcome::InvalidInput(error),
         E::ReportSerialize(_)
         | E::ReportFieldMissing { .. }
         | E::OutputDirUnavailable { .. }

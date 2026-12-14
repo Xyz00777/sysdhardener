@@ -43,6 +43,18 @@ pub const USAGE_JSON_COLLIDES_WITH_DETAILED: &str = "--json <PATH> collides with
 /// Printed when `--json <PATH>` equals the selected concise sink destination.
 pub const USAGE_JSON_COLLIDES_WITH_CONCISE: &str = "--json <PATH> collides with the concise output path (<output-dir>/hardening.conf); choose a different --json path";
 
+/// Printed when `--capture-fixture` collides with the detailed sink.
+pub const USAGE_CAPTURE_COLLIDES_WITH_DETAILED: &str =
+    "--capture-fixture <PATH> collides with the detailed output path (<output-dir>/findings.txt)";
+
+/// Printed when `--capture-fixture` collides with the concise sink.
+pub const USAGE_CAPTURE_COLLIDES_WITH_CONCISE: &str =
+    "--capture-fixture <PATH> collides with the concise output path (<output-dir>/hardening.conf)";
+
+/// Printed when `--capture-fixture` collides with the JSON sink.
+pub const USAGE_CAPTURE_COLLIDES_WITH_JSON: &str =
+    "--capture-fixture <PATH> collides with --json <PATH>";
+
 /// The caller-ordered list of `OutputSink` adapters selected by the
 /// CLI. The recommendation logic runs once in
 /// [`crate::app::run_analyze_fixture`]; every sink is constructed
@@ -175,9 +187,10 @@ pub(crate) fn validate_sink_selection(
     no_detailed: bool,
     no_concise: bool,
     json: Option<&std::path::Path>,
+    capture_fixture: Option<&std::path::Path>,
     output_dir: &std::path::Path,
 ) -> Result<(), String> {
-    if no_detailed && no_concise && json.is_none() {
+    if no_detailed && no_concise && json.is_none() && capture_fixture.is_none() {
         return Err(USAGE_NO_SINK.to_owned());
     }
     if let Some(json) = json {
@@ -186,6 +199,17 @@ pub(crate) fn validate_sink_selection(
         }
         if !no_concise && lexical_equal(json, &output_dir.join(CONCISE_FILENAME)) {
             return Err(USAGE_JSON_COLLIDES_WITH_CONCISE.to_owned());
+        }
+    }
+    if let Some(capture) = capture_fixture {
+        if !no_detailed && lexical_equal(capture, &output_dir.join(DETAILED_FILENAME)) {
+            return Err(USAGE_CAPTURE_COLLIDES_WITH_DETAILED.to_owned());
+        }
+        if !no_concise && lexical_equal(capture, &output_dir.join(CONCISE_FILENAME)) {
+            return Err(USAGE_CAPTURE_COLLIDES_WITH_CONCISE.to_owned());
+        }
+        if json.is_some_and(|json| lexical_equal(capture, json)) {
+            return Err(USAGE_CAPTURE_COLLIDES_WITH_JSON.to_owned());
         }
     }
     Ok(())

@@ -2,19 +2,27 @@
 
 This document is Markdown prose, not a machine-readable JSON Schema file. The authoritative definitions are the Rust wire structs, and integration tests compare the field and tag tables below against them.
 
-## Fixture envelope v1
+## Fixture envelopes (v1 and v2)
 
-`analyze-fixture` accepts only `schema_version: 1`. Invalid JSON, unknown versions or tags, missing fields, reversed timestamps, duplicate event IDs, invalid source IDs, and inconsistent event counts are rejected at the input boundary and map to exit code 3.
+`analyze-fixture` accepts `schema_version: 1` and `schema_version: 2`. v1 is
+the original fixture shape. v2 is produced by live capture and
+`merge-fixtures`; it adds live attribution, truncation, merged provenance, and
+the live-only `capability`, `fs`, and `unknown` address-family tags. Invalid
+JSON, unknown versions or tags, missing fields, reversed timestamps, duplicate
+event IDs, invalid source IDs, and inconsistent event counts are rejected at
+the input boundary and map to exit code 3.
 
 | Field (wire) | Type | Required | Description |
 | --- | --- | --- | --- |
-| `schema_version` | integer | yes | Must be `1`. |
+| `schema_version` | integer | yes | `1` for legacy fixtures; `2` for captures and merges. |
 | `fixture_id` | string | yes | Opaque fixture identifier. |
 | `first_timestamp_unix_ms` | integer | yes | Start of the declared window. |
 | `last_timestamp_unix_ms` | integer | yes | End of the declared window. |
 | `coverage` | enum string | yes | `complete`, `degraded`, or `unknown`. |
 | `seen_events` | integer | yes | Must equal `events.length`. |
-| `dropped_events` | integer | yes | Must not exceed `seen_events`. |
+| `dropped_events` | integer | yes | v1: must not exceed `seen_events`. v2: may exceed it after a live capture budget drops events. |
+| `truncated` | boolean | no | v2 only. A capture budget truncated the window. Defaults to `false`. |
+| `merged_from` | array of strings | no | v2 only. Fixture IDs that contributed to a merge. |
 | `events` | array | yes | Events in wire order. |
 
 ### Fixture event
@@ -22,17 +30,21 @@ This document is Markdown prose, not a machine-readable JSON Schema file. The au
 | Field (wire) | Type | Required | Description |
 | --- | --- | --- | --- |
 | `source_id` | string | yes | Stable `SRC-NN` identifier. |
-| `event_id` | string | yes | Non-empty and unique within the fixture. |
+| `event_id` | string | yes | Non-empty and unique within the fixture. Merged windows prefix the originating window and fixture ID. |
 | `timestamp_unix_ms` | integer | yes | Event timestamp. |
-| `address_family` | enum string | yes | `unix`, `inet`, `inet6`, `netlink`, or `packet`. |
+| `address_family` | enum string | yes | `unix`, `inet`, `inet6`, `netlink`, or `packet`; v2 also accepts `capability`, `fs`, and `unknown`. |
 | `outcome` | enum string | yes | `success`, `error`, `interrupted`, or `unknown`. |
 | `args` | string | yes | Opaque event arguments. |
+| `pid` | integer or null | no | v2 live capture only. Producing pid. |
+| `cgroup` | string or null | no | v2 live capture only. Producing cgroup path. |
 
 | Field | Wire tags (JSON string) |
 | --- | --- |
 | `coverage` | `complete`, `degraded`, `unknown` |
 | `address_family` | `unix`, `inet`, `inet6`, `netlink`, `packet` |
 | `outcome` | `success`, `error`, `interrupted`, `unknown` |
+
+The v1 address-family tag table is the closed five-family set. Fixture v2 additionally accepts the live-only tags `capability`, `fs`, and `unknown`.
 
 A schema-valid fixture can still fail during projection with exit code 4 when its successful family set cannot be rendered by the closed concise mapping. This is intentionally a processing failure, not an input-schema failure.
 

@@ -57,7 +57,26 @@ Attach to an existing process PID via `ptrace`:
 sysdhardener attach --output-dir ./hardening-out <process-id>
 ```
 
-### 3. Analyze a Recorded Fixture Envelope
+### 3. Capture, Replay, and Merge Windows
+
+Write a replayable v2 fixture from any live mode:
+
+```sh
+sysdhardener observe --capture-fixture ./windows/startup.json \
+  --output-dir ./hardening-out -- ./service
+```
+
+Replay it deterministically, or merge multiple scenario windows:
+
+```sh
+sysdhardener analyze-fixture --output-dir ./replay ./windows/startup.json
+sysdhardener merge-fixtures --output ./windows/all.json ./windows/*.json
+```
+
+See [`docs/capture-replay.md`](docs/capture-replay.md) for the startup,
+steady-state, maintenance, failover, and shutdown checklist.
+
+### 4. Analyze a Recorded Fixture Envelope
 
 Analyze deterministic, pre-captured JSON fixtures (useful for CI and regression testing):
 
@@ -178,6 +197,7 @@ For coding standards, architectural invariants (including the 250 pure-LOC ceili
 | **C4 Container Diagram** | [`docs/architecture/c4-container.mmd`](docs/architecture/c4-container.mmd) |
 | **Architectural Decisions** | [`docs/decisions.md`](docs/decisions.md) |
 | **Wire & Report Schemas** | [`docs/schemas.md`](docs/schemas.md) |
+| **Capture, Replay, and Merge** | [`docs/capture-replay.md`](docs/capture-replay.md) |
 | **Research Baseline** | [`docs/research.md`](docs/research.md) |
 | **Reference Validation** | [`docs/validation.md`](docs/validation.md) |
 | **Contribution Guide** | [`CONTRIBUTING.md`](CONTRIBUTING.md) |

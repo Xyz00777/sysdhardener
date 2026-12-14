@@ -49,6 +49,26 @@ impl AddressFamily {
             other => Err(Error::AddressFamilyUnknown(other.to_owned())),
         }
     }
+
+    pub(crate) fn from_wire_tag_v2(tag: &str) -> Result<Self, Error> {
+        match tag {
+            "capability" => Ok(Self::Other("capability")),
+            "fs" => Ok(Self::Other("fs")),
+            "unknown" => Ok(Self::Other("unknown")),
+            _ => Self::from_wire_tag(tag),
+        }
+    }
+
+    pub(crate) const fn wire_tag(self) -> &'static str {
+        match self {
+            Self::Unix => "unix",
+            Self::Inet => "inet",
+            Self::Inet6 => "inet6",
+            Self::Netlink => "netlink",
+            Self::Packet => "packet",
+            Self::Other(tag) => tag,
+        }
+    }
 }
 
 /// Event outcome observed for a single event.
@@ -76,6 +96,15 @@ impl EventOutcome {
             other => Err(Error::EventOutcomeUnknown(other.to_owned())),
         }
     }
+
+    pub(crate) const fn wire_tag(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Error => "error",
+            Self::Interrupted => "interrupted",
+            Self::Unknown => "unknown",
+        }
+    }
 }
 
 /// Quality of observation coverage for the fixture. The wire tags are
@@ -101,6 +130,14 @@ impl CoverageQuality {
             "degraded" => Ok(Self::Degraded),
             "unknown" => Ok(Self::Unknown),
             other => Err(Error::CoverageTagUnknown(other.to_owned())),
+        }
+    }
+
+    pub(crate) const fn wire_tag(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Degraded => "degraded",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -133,6 +170,7 @@ pub struct Fixture {
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
     pub(crate) truncated: bool,
+    pub(crate) merged_from: Vec<String>,
     pub(crate) events: Vec<ObservedEvent>,
 }
 
@@ -190,6 +228,12 @@ impl Fixture {
         self.truncated
     }
 
+    /// Fixture identifiers that contributed to this merged envelope.
+    #[must_use]
+    pub fn merged_from(&self) -> &[String] {
+        &self.merged_from
+    }
+
     /// Events carried on the envelope, in wire order.
     #[must_use]
     pub fn events(&self) -> &[ObservedEvent] {
@@ -197,18 +241,24 @@ impl Fixture {
     }
 }
 
-/// Parse a v1 fixture envelope from raw wire bytes.
+/// Parse a fixture envelope from raw wire bytes.
+///
+/// v1 envelopes keep their closed address-family tags. v2 envelopes
+/// additionally accept the live-capture tags `capability`, `fs`, and
+/// `unknown`, plus optional per-event `pid`/`cgroup` attribution and
+/// merged-fixture provenance.
 ///
 /// # Errors
 /// See [`Error`] for the typed failure discriminants.
-pub fn parse_fixture_v1(bytes: &[u8]) -> Result<Fixture, Error> {
+pub fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
     let wire: FixtureWireV1 = match serde_json::from_slice(bytes) {
         Ok(w) => w,
         Err(e) => return Err(map_serde_error(&e)),
     };
-    let schema_version = SchemaVersion::new_fixture(wire.raw_schema_version)?;
+    let version = wire.raw_schema_version;
+    let schema_version = SchemaVersion::new_fixture(version)?;
     check_fixture_window(wire.first_timestamp_unix_ms, wire.last_timestamp_unix_ms)?;
-    if wire.dropped_events > wire.seen_events {
+    if version == 1 && wire.dropped_events > wire.seen_events {
         return Err(Error::EventLossInconsistent {
             seen: wire.seen_events,
             dropped: wire.dropped_events,
@@ -226,13 +276,20 @@ pub fn parse_fixture_v1(bytes: &[u8]) -> Result<Fixture, Error> {
         if raw.event_id.is_empty() {
             return Err(Error::EventIdEmpty { index });
         }
-        events.push(ObservedEvent::new(
+        let family = if version == 2 {
+            AddressFamily::from_wire_tag_v2(&raw.address_family)?
+        } else {
+            AddressFamily::from_wire_tag(&raw.address_family)?
+        };
+        events.push(ObservedEvent::new_with_pid_cgroup(
             SourceId::parse(&raw.source_id)?,
             raw.event_id,
             FixtureTimestamp::from_raw_checked(raw.timestamp_unix_ms),
-            AddressFamily::from_wire_tag(&raw.address_family)?,
+            family,
             EventOutcome::from_wire_tag(&raw.outcome)?,
             raw.args,
+            raw.pid,
+            raw.cgroup,
         ));
     }
 
@@ -246,7 +303,34 @@ pub fn parse_fixture_v1(bytes: &[u8]) -> Result<Fixture, Error> {
         coverage,
         seen_events: wire.seen_events,
         dropped_events: wire.dropped_events,
-        truncated: false,
+        truncated: wire.truncated,
+        merged_from: wire.merged_from,
         events,
     })
+}
+
+/// Parse a legacy v1 fixture envelope. Kept as the stable public name
+/// used by older callers; v2 envelopes are accepted by [`parse_fixture`].
+///
+/// # Errors
+/// See [`Error`] for the typed failure discriminants.
+pub fn parse_fixture_v1(bytes: &[u8]) -> Result<Fixture, Error> {
+    parse_fixture(bytes)
+}
+
+/// Parse a v2 fixture envelope, rejecting v1 input.
+///
+/// # Errors
+/// Returns [`Error::SchemaUnknown`] when the envelope is not v2, or
+/// the same boundary errors as [`parse_fixture`].
+pub fn parse_fixture_v2(bytes: &[u8]) -> Result<Fixture, Error> {
+    let fixture = parse_fixture(bytes)?;
+    if fixture.schema_version.get() == 2 {
+        Ok(fixture)
+    } else {
+        Err(Error::SchemaUnknown {
+            found: fixture.schema_version.get(),
+            supported: &[2],
+        })
+    }
 }

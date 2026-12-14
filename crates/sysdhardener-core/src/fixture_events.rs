@@ -45,6 +45,25 @@ impl Fixture {
         dropped_events: u32,
         truncated: bool,
     ) -> Self {
+        Self::from_observation_with_id(
+            "live-observer".to_owned(),
+            events,
+            coverage,
+            dropped_events,
+            truncated,
+        )
+    }
+
+    /// Build a named live-observation fixture. Capture commands use the
+    /// caller's window identifier so merged provenance is meaningful.
+    #[must_use]
+    pub fn from_observation_with_id(
+        id: String,
+        events: Vec<ObservedEvent>,
+        coverage: CoverageQuality,
+        dropped_events: u32,
+        truncated: bool,
+    ) -> Self {
         let first: i64 = events
             .iter()
             .map(ObservedEvent::timestamp_unix_ms)
@@ -57,16 +76,24 @@ impl Fixture {
             .unwrap_or(0);
         let seen: u32 = u32::try_from(events.len()).unwrap_or(u32::MAX);
         Self {
-            schema_version: SchemaVersion::v1_fixture(),
-            id: "live-observer".to_owned(),
+            schema_version: SchemaVersion::v2_fixture(),
+            id,
             first_timestamp: FixtureTimestamp::from_raw_checked(first),
             last_timestamp: FixtureTimestamp::from_raw_checked(last),
             coverage,
             seen_events: seen,
             dropped_events,
             truncated,
+            merged_from: Vec::new(),
             events,
         }
+    }
+
+    /// Override the opaque fixture identifier.
+    #[must_use]
+    pub fn with_id(mut self, id: String) -> Self {
+        self.id = id;
+        self
     }
 
     /// Return the deduplicated, sorted pids of processes in the fixture.

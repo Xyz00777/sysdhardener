@@ -142,7 +142,7 @@ fn wire_field_tables(md: &str) -> BTreeSet<&str> {
 
 #[test]
 fn fixture_doc_field_tables_match_wire_structs() {
-    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v2");
+    let fixture_doc = schema_section("## Fixture envelopes (v1 and v2)", "## Report envelope v2");
     let doc: BTreeSet<&str> = wire_field_tables(fixture_doc);
     let wire: BTreeSet<&str> = [
         struct_fields(FIXTURE_WIRE_SRC, "FixtureWireV1"),
@@ -190,6 +190,8 @@ fn wire_parser_honors_serde_rename_for_schema_version() {
             "coverage",
             "seen_events",
             "dropped_events",
+            "truncated",
+            "merged_from",
             "events",
         ],
         "the raw_schema_version field must surface as its wire name schema_version"
@@ -204,6 +206,8 @@ fn wire_parser_honors_serde_rename_for_schema_version() {
             "address_family",
             "outcome",
             "args",
+            "pid",
+            "cgroup",
         ]
     );
 }

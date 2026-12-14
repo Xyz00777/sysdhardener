@@ -19,7 +19,7 @@ use crate::source_id::SourceId;
 ///
 /// Kept as a `const` so the value is the single source of truth for
 /// both the [`Error::SchemaUnknown`] discriminant and the parser guard.
-pub const SUPPORTED_FIXTURE_SCHEMA: &[u32] = &[1];
+pub const SUPPORTED_FIXTURE_SCHEMA: &[u32] = &[1, 2];
 /// The set of report schema versions this build of the library currently
 /// accepts.
 pub const SUPPORTED_REPORT_SCHEMA: &[u32] = &[2];
@@ -73,6 +73,24 @@ pub enum Error {
     /// A fixture's `coverage` tag is outside the typed set.
     #[error("unknown coverage tag {0:?}")]
     CoverageTagUnknown(String),
+
+    /// A live address-family tag cannot be represented in fixture v2.
+    #[error("address_family tag {0:?} cannot be represented in fixture v2")]
+    FixtureOtherFamilyUnsupported(String),
+
+    /// No fixtures were supplied to a merge operation.
+    #[error("cannot merge an empty fixture set")]
+    MergeEmpty,
+
+    /// Fixtures from different schema generations were supplied to a
+    /// merge operation.
+    #[error("cannot merge fixture schema versions {left} and {right}")]
+    MergeSchemaIncompatible {
+        /// The first schema version.
+        left: u32,
+        /// The conflicting schema version.
+        right: u32,
+    },
 
     /// A required fixture field was absent or had the wrong type.
     #[error("required fixture field {field:?} is missing")]

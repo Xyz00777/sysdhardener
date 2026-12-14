@@ -43,6 +43,9 @@ mod finding;
 mod fixture;
 mod fixture_event_source;
 mod fixture_events;
+mod fixture_merge;
+mod fixture_serialize;
+mod fixture_sink;
 mod fixture_wire;
 mod fs_cluster;
 mod logging;
@@ -95,8 +98,14 @@ pub use evidence_gate::{EvidenceSignals, gate_actionable_output};
 pub use finding::{
     Finding, recommend_ambient_capabilities_finding, recommend_capability_bounding_set_finding,
 };
-pub use fixture::{AddressFamily, CoverageQuality, EventOutcome, Fixture, parse_fixture_v1};
+pub use fixture::{
+    AddressFamily, CoverageQuality, EventOutcome, Fixture, parse_fixture, parse_fixture_v1,
+    parse_fixture_v2,
+};
 pub use fixture_event_source::FixtureEventSource;
+pub use fixture_merge::merge_fixtures;
+pub use fixture_serialize::serialize_fixture_v2;
+pub use fixture_sink::FixtureFileSink;
 pub use logging::RawEventLog;
 pub use observed_event::ObservedEvent;
 pub use outcome::{ProcessOutcome, exit_code_to_u8, usage_exit_code};

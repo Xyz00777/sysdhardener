@@ -192,7 +192,13 @@ fn binary_surface_exposes_no_auto_apply_or_install_command() {
     let help = run_bin(&[OsStr::new("--help")]);
     assert_eq!(help.code, Some(0), "stderr: {}", help.stderr);
     let names = subcommand_names(&help.stdout);
-    let mut expected = vec!["analyze-fixture", "observe", "attach", "help"];
+    let mut expected = vec![
+        "analyze-fixture",
+        "observe",
+        "attach",
+        "merge-fixtures",
+        "help",
+    ];
     // The eBPF observation mode is compiled only when the feature is
     // enabled; the default binary does not carry it.
     if cfg!(feature = "bpf-observe") {
@@ -200,7 +206,7 @@ fn binary_surface_exposes_no_auto_apply_or_install_command() {
     }
     assert_eq!(
         names, expected,
-        "the only subcommands are the analyzer, the observer, the attacher, clap's help, and (feature-gated) bpf-observe: {names:?}"
+        "the only subcommands are the analyzer, the observer, the attacher, the fixture merger, clap's help, and (feature-gated) bpf-observe: {names:?}"
     );
 
     let sub_help = run_bin(&[OsStr::new("analyze-fixture"), OsStr::new("--help")]);

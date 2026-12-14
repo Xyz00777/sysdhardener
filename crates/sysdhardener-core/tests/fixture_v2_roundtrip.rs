@@ -1,0 +1,145 @@
+//! Fixture v2 capture, replay, and merge regressions.
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests assert the fixture workflow contract directly"
+)]
+
+use std::os::unix::fs::PermissionsExt as _;
+
+use sysdhardener_core::{
+    AddressFamily, CoverageQuality, Error, EventOutcome, Fixture, FixtureFileSink, OutputSink,
+    SourceId, merge_fixtures, parse_fixture, parse_fixture_v2, serialize_fixture_v2,
+};
+
+fn event(id: &str, family: AddressFamily, timestamp: i64) -> sysdhardener_core::ObservedEvent {
+    sysdhardener_core::ObservedEvent::new_with_pid_cgroup(
+        SourceId::from_static("SRC-12"),
+        id.to_owned(),
+        sysdhardener_core::FixtureTimestamp::from_raw_checked(timestamp),
+        family,
+        EventOutcome::Success,
+        "args".to_owned(),
+        Some(42),
+        Some("/system.slice/demo.service".to_owned()),
+    )
+}
+
+fn v2_fixture(id: &str, coverage: CoverageQuality) -> Fixture {
+    Fixture::from_observation_with_id(
+        id.to_owned(),
+        vec![
+            event("e1", AddressFamily::Inet, 100),
+            event("e2", AddressFamily::Other("capability"), 200),
+        ],
+        coverage,
+        3,
+        true,
+    )
+}
+
+#[test]
+fn captured_v2_fixture_round_trips_with_provenance_and_loss() {
+    let fixture = v2_fixture("window-a", CoverageQuality::Complete);
+    let bytes = serialize_fixture_v2(&fixture).expect("fixture serializes");
+    let parsed = parse_fixture(&bytes).expect("v2 fixture parses");
+    assert_eq!(parsed.schema_version().get(), 2);
+    assert_eq!(parsed.fixture_id(), "window-a");
+    assert_eq!(parsed.coverage(), CoverageQuality::Complete);
+    assert!(parsed.truncated());
+    assert_eq!(parsed.seen_events(), 2);
+    assert_eq!(parsed.dropped_events(), 3);
+    assert_eq!(parsed.events().len(), 2);
+    let capability = parsed.events().get(1).expect("capability event");
+    assert_eq!(
+        capability.address_family(),
+        AddressFamily::Other("capability")
+    );
+    assert_eq!(capability.pid(), Some(42));
+    assert_eq!(capability.cgroup(), Some("/system.slice/demo.service"));
+}
+
+#[test]
+fn merge_preserves_window_provenance_and_worst_coverage() {
+    let a = v2_fixture("window-a", CoverageQuality::Complete);
+    let b = v2_fixture("window-b", CoverageQuality::Degraded);
+    let merged = merge_fixtures(&[a, b]).expect("same-generation merge");
+    assert_eq!(merged.schema_version().get(), 2);
+    assert_eq!(merged.coverage(), CoverageQuality::Degraded);
+    assert!(merged.truncated());
+    assert_eq!(merged.seen_events(), 4);
+    assert_eq!(merged.dropped_events(), 6);
+    assert_eq!(merged.events().len(), 4);
+    assert_eq!(merged.merged_from(), &["window-a", "window-b"]);
+    let first_id = merged.events().first().expect("first event").event_id();
+    let third_id = merged.events().get(2).expect("third event").event_id();
+    assert!(first_id.starts_with("0:window-a:"), "{first_id}");
+    assert!(third_id.starts_with("1:window-b:"), "{third_id}");
+
+    let bytes = serialize_fixture_v2(&merged).expect("merged serializes");
+    let reparsed = parse_fixture(&bytes).expect("merged v2 parses");
+    assert_eq!(reparsed.merged_from(), &["window-a", "window-b"]);
+    assert_eq!(reparsed.dropped_events(), 6);
+}
+
+#[test]
+fn merge_rejects_mixed_schema_generations() {
+    let v1_bytes = br#"{"schema_version":1,"fixture_id":"v1","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":1,"coverage":"complete","seen_events":1,"dropped_events":0,"events":[{"source_id":"SRC-01","event_id":"e1","timestamp_unix_ms":0,"address_family":"unix","outcome":"success","args":"x"}]}"#;
+    let v1 = parse_fixture(v1_bytes).expect("v1 parses");
+    let v2 = v2_fixture("window-a", CoverageQuality::Complete);
+    let error = merge_fixtures(&[v1, v2]).expect_err("mixed generations must reject");
+    assert!(matches!(error, Error::MergeSchemaIncompatible { .. }));
+}
+
+#[test]
+fn merge_rejects_empty_input_and_v2_parser_rejects_v1() {
+    assert!(matches!(merge_fixtures(&[]), Err(Error::MergeEmpty)));
+    let v1_bytes = br#"{"schema_version":1,"fixture_id":"v1","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":0,"coverage":"complete","seen_events":0,"dropped_events":0,"events":[]}"#;
+    assert!(matches!(
+        parse_fixture_v2(v1_bytes),
+        Err(Error::SchemaUnknown { .. })
+    ));
+}
+
+#[test]
+fn v1_rejects_live_only_family_but_v2_accepts_it() {
+    let v2_bytes = br#"{"schema_version":2,"fixture_id":"cap","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":0,"coverage":"complete","seen_events":1,"dropped_events":0,"truncated":false,"events":[{"source_id":"SRC-14","event_id":"e1","timestamp_unix_ms":0,"address_family":"capability","outcome":"unknown","args":"ebpf"}]}"#;
+    let v2 = parse_fixture(v2_bytes).expect("v2 capability tag parses");
+    assert_eq!(
+        v2.events().first().expect("event").address_family(),
+        AddressFamily::Other("capability")
+    );
+    let v1_text = String::from_utf8(v2_bytes.to_vec()).expect("utf8");
+    let v1_text = v1_text.replace("\"schema_version\":2", "\"schema_version\":1");
+    assert!(matches!(
+        parse_fixture(&v1_text.into_bytes()),
+        Err(Error::AddressFamilyUnknown(_))
+    ));
+}
+
+#[test]
+fn fixture_sink_writes_atomic_0600_capture() {
+    let path = std::env::temp_dir().join(format!(
+        "sysdhardener-capture-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    ));
+    let fixture = v2_fixture("window-sink", CoverageQuality::Complete);
+    let sink = FixtureFileSink::new(&path, &fixture).expect("sink constructs");
+    sink.write().expect("capture writes");
+    let mode = std::fs::metadata(&path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600);
+    let parsed =
+        parse_fixture(&std::fs::read(&path).expect("capture readable")).expect("capture parses");
+    assert_eq!(parsed.fixture_id(), "window-sink");
+    let _ = std::fs::remove_file(path);
+}

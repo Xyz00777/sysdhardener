@@ -78,8 +78,40 @@ pub enum Commands {
     /// socket-family evidence (feature-gated: `--features bpf-observe`).
     #[cfg(feature = "bpf-observe")]
     BpfObserve(crate::bpf_observe::BpfObserveArgs),
+    /// Merge multiple v2 capture fixtures into one replayable window.
+    MergeFixtures(MergeFixturesArgs),
 }
 pub use crate::cli_observe::{AttachArgs, ObserveArgs};
+
+/// The argument set for `sysdhardener merge-fixtures`.
+#[derive(Debug, clap::Args)]
+pub struct MergeFixturesArgs {
+    /// Capture fixtures to merge, in window order.
+    #[arg(
+        value_name = "FIXTURE",
+        required = true,
+        num_args = 1..,
+        help = "V2 capture fixtures to merge, in window order."
+    )]
+    pub fixtures: Vec<PathBuf>,
+
+    /// Destination for the merged v2 fixture.
+    #[arg(
+        long = "output",
+        value_name = "PATH",
+        required = true,
+        help = "Write the merged v2 fixture to this path."
+    )]
+    pub output: PathBuf,
+
+    /// Optional fixture identifier override.
+    #[arg(
+        long = "fixture-id",
+        value_name = "ID",
+        help = "Override the deterministic merged fixture identifier."
+    )]
+    pub fixture_id: Option<String>,
+}
 
 /// The argument set for `sysdhardener analyze-fixture`. Clap
 /// enforces the shape at the boundary. The parser
@@ -180,6 +212,7 @@ impl AnalyzeFixtureArgs {
             self.no_detailed,
             self.no_concise,
             self.json.as_deref(),
+            None,
             &self.output_dir,
         )
     }

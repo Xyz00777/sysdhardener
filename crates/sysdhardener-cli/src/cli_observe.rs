@@ -36,6 +36,14 @@ pub struct AttachArgs {
     )]
     pub json: Option<PathBuf>,
 
+    /// Optional path for a v2 fixture capture.
+    #[arg(
+        long = "capture-fixture",
+        value_name = "PATH",
+        help = "Write the observed window as a replayable v2 fixture."
+    )]
+    pub capture_fixture: Option<PathBuf>,
+
     /// Drop the default detailed (`<DIR>/findings.txt`) sink.
     #[arg(
         long = "no-detailed",
@@ -136,6 +144,7 @@ impl AttachArgs {
             self.no_detailed,
             self.no_concise,
             self.json.as_deref(),
+            self.capture_fixture.as_deref(),
             &self.output_dir,
         )
     }
@@ -181,6 +190,14 @@ pub struct ObserveArgs {
         help = "Optional path for the report envelope v2 JSON sink."
     )]
     pub json: Option<PathBuf>,
+
+    /// Optional path for a v2 fixture capture.
+    #[arg(
+        long = "capture-fixture",
+        value_name = "PATH",
+        help = "Write the observed window as a replayable v2 fixture."
+    )]
+    pub capture_fixture: Option<PathBuf>,
 
     /// Drop the default detailed (`<DIR>/findings.txt`) sink.
     #[arg(
@@ -284,6 +301,7 @@ impl ObserveArgs {
             self.no_detailed,
             self.no_concise,
             self.json.as_deref(),
+            self.capture_fixture.as_deref(),
             &self.output_dir,
         )
     }

@@ -18,7 +18,8 @@ use sysdhardener_core::CoverageQuality;
 use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::ProcessOutcome;
 
-use crate::app::{classify_analysis_error, finalize_summary};
+use crate::app::classify_analysis_error;
+use crate::finalize::finalize_summary;
 use crate::sinks_select::SinkSelection;
 use crate::tracing_init::Verbosity;
 
@@ -90,6 +91,14 @@ pub struct BpfObserveArgs {
     )]
     pub json: Option<PathBuf>,
 
+    /// Optional path for a v2 fixture capture.
+    #[arg(
+        long = "capture-fixture",
+        value_name = "PATH",
+        help = "Write the observed cgroup window as a replayable v2 fixture."
+    )]
+    pub capture_fixture: Option<PathBuf>,
+
     /// Drop the default detailed sink.
     #[arg(
         long = "no-detailed",
@@ -150,6 +159,7 @@ impl BpfObserveArgs {
             self.no_detailed,
             self.no_concise,
             self.json.as_deref(),
+            self.capture_fixture.as_deref(),
             &self.output_dir,
         )
     }
@@ -241,7 +251,8 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     } else {
         CoverageQuality::Complete
     };
-    let fixture = sysdhardener_core::Fixture::from_observation(
+    let fixture = sysdhardener_core::Fixture::from_observation_with_id(
+        crate::live_capture::window_id(args.capture_fixture.as_deref(), "cgroup-observer"),
         captured.events,
         coverage,
         dropped_events,
@@ -257,5 +268,9 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         Err(error) => return classify_analysis_error(error),
     };
 
-    finalize_summary(&summary, &SinkSelection::from_bpf(args))
+    finalize_summary(
+        &summary,
+        &SinkSelection::from_bpf(args),
+        args.capture_fixture.as_deref().map(|path| (path, &fixture)),
+    )
 }

@@ -32,7 +32,7 @@ use crate::compatibility::CompatibilityRecord;
 use crate::error::Error;
 use crate::evidence::{ActionableOutput, EvidenceContext};
 use crate::finding::Finding;
-use crate::fixture::{Fixture, parse_fixture_v1};
+use crate::fixture::Fixture;
 use crate::logging::RawEventLog;
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
@@ -291,7 +291,7 @@ fn capability_events(fixture: &Fixture) -> Vec<ObservedEvent> {
 }
 
 fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
-    let fixture = parse_fixture_v1(bytes).map_err(|e| phase_failed("parse", e))?;
+    let fixture = crate::fixture::parse_fixture(bytes).map_err(|e| phase_failed("parse", e))?;
     tracing::info!(
         target: "sysdhardener.analysis",
         phase = "parse",

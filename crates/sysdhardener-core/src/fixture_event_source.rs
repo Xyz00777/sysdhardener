@@ -11,7 +11,7 @@ use std::fs;
 
 use crate::CoverageQuality;
 use crate::error::Error;
-use crate::fixture::{Fixture, parse_fixture_v1};
+use crate::fixture::{Fixture, parse_fixture};
 use crate::ports::EventSource;
 
 /// The single [`EventSource`] implementation in the workspace.
@@ -47,7 +47,7 @@ impl FixtureEventSource {
     /// Returns the same boundary [`Error`] variants as
     /// [`parse_fixture_v1`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let fixture: Fixture = parse_fixture_v1(bytes)?;
+        let fixture: Fixture = parse_fixture(bytes)?;
         Ok(Self { fixture })
     }
 

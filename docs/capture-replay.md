@@ -1,0 +1,100 @@
+# Capture, Replay, and Multi-Window Evidence
+
+## Capture
+
+Every live mode can write a replayable v2 fixture:
+
+```sh
+sysdhardener observe \
+  --output-dir ./out --capture-fixture ./windows/startup.json \
+  -- /usr/bin/my-service
+
+sysdhardener attach \
+  --output-dir ./out --capture-fixture ./windows/steady.json \
+  --duration-ms 30000 1234
+```
+
+`bpf-observe` accepts the same `--capture-fixture` flag. A capture may be the
+only selected sink:
+
+```sh
+sysdhardener observe --no-detailed --no-concise \
+  --capture-fixture ./windows/startup.json -- /usr/bin/my-service
+```
+
+Captured fixtures preserve:
+
+- the declared window timestamps and coverage;
+- seen/dropped/truncated capture accounting;
+- source IDs and event order;
+- per-event pid and cgroup attribution;
+- the live-only `capability`, `fs`, and `unknown` address-family tags.
+
+Capture files are written atomically with mode `0600`.
+
+## Replay
+
+Replay is the ordinary fixture analyzer:
+
+```sh
+sysdhardener analyze-fixture --output-dir ./replay ./windows/startup.json
+```
+
+The same capture must produce byte-identical report artifacts on every replay.
+Replay does not rerun the target.
+
+## Merge windows
+
+```sh
+sysdhardener merge-fixtures \
+  --output ./windows/service.json \
+  ./windows/startup.json \
+  ./windows/steady.json \
+  ./windows/maintenance.json
+```
+
+Merge rules:
+
+- all inputs must share the same fixture schema generation;
+- merged events are prefixed with `<window-index>:<fixture-id>:<event-id>`;
+- `merged_from` records the contributing fixture IDs;
+- `seen_events`, `dropped_events`, and `truncated` are summed/OR-ed;
+- coverage is the worst input coverage;
+- mixed schema generations are rejected with exit code `3`.
+
+A merged fixture still describes only the windows that were captured. It does
+not imply that the union covers the service lifetime.
+
+## Scenario checklist
+
+A defensible profile should include the windows that exercise materially
+different behavior:
+
+| Window | Exercise |
+| --- | --- |
+| Startup | bind/listen, initial configuration reads, privilege setup, first writes |
+| Steady state | normal requests, periodic snapshots, log rotation, worker churn |
+| Maintenance | reloads, backup/restore, migration scripts, temporary files |
+| Failover | reconnect loops, alternate endpoints, degraded dependency paths |
+| Shutdown | final flush, socket close, cleanup and signal handling |
+
+Do not infer completeness from a single window. Capture each scenario as its
+own fixture, inspect its coverage/loss, then merge and replay. A degraded or
+truncated window keeps the merged result conservative and non-actionable.
+
+## Recommended workflow
+
+```sh
+# 1. capture each scenario
+sysdhardener observe --no-detailed --no-concise \
+  --capture-fixture windows/startup.json -- ./service
+
+# 2. inspect the window
+sysdhardener analyze-fixture --output-dir out/startup windows/startup.json
+
+# 3. merge all windows
+sysdhardener merge-fixtures --output windows/all.json windows/*.json
+
+# 4. replay the merged evidence
+sysdhardener analyze-fixture --output-dir out/all windows/all.json
+```

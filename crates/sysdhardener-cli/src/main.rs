@@ -33,8 +33,10 @@ pub(crate) mod app;
 #[cfg(feature = "bpf-observe")]
 pub(crate) mod bpf_observe;
 pub(crate) mod cli;
+pub(crate) mod cli_merge;
 pub(crate) mod cli_observe;
 pub(crate) mod compat_warn;
+pub(crate) mod finalize;
 pub(crate) mod live_capture;
 pub(crate) mod outcome_map;
 pub(crate) mod sinks_select;
@@ -46,6 +48,10 @@ use std::process::ExitCode;
 use clap::Parser;
 use cli::Cli;
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "the binary boundary keeps the full command dispatch in one match"
+)]
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let (verbosity, unknown_verbose) = match &cli.command {
@@ -54,6 +60,7 @@ fn main() -> ExitCode {
         cli::Commands::Attach(args) => args.verbosity(),
         #[cfg(feature = "bpf-observe")]
         cli::Commands::BpfObserve(args) => args.verbosity(),
+        cli::Commands::MergeFixtures(_) => (tracing_init::Verbosity::Default, None),
     };
     let trace_file = match &cli.command {
         cli::Commands::AnalyzeFixture(args) => args.trace_file_path(verbosity),
@@ -61,6 +68,7 @@ fn main() -> ExitCode {
         cli::Commands::Attach(args) => args.trace_file_path(verbosity),
         #[cfg(feature = "bpf-observe")]
         cli::Commands::BpfObserve(args) => args.trace_file_path(verbosity),
+        cli::Commands::MergeFixtures(_) => None,
     };
     let handle = tracing_init::install_subscriber(verbosity, trace_file.as_deref());
     tracing::info!(
@@ -143,6 +151,11 @@ fn main() -> ExitCode {
                 return app::exit_code_for_usage_error();
             }
             let outcome = bpf_observe::run_bpf_observe(args);
+            app::write_stderr_diagnostics(&outcome);
+            app::exit_code_for_outcome(&outcome)
+        }
+        cli::Commands::MergeFixtures(args) => {
+            let outcome = cli_merge::run_merge_fixtures(args);
             app::write_stderr_diagnostics(&outcome);
             app::exit_code_for_outcome(&outcome)
         }

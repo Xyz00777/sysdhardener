@@ -21,7 +21,7 @@ the input boundary and map to exit code 3.
 | `coverage` | enum string | yes | `complete`, `degraded`, or `unknown`. |
 | `seen_events` | integer | yes | Must equal `events.length`. |
 | `dropped_events` | integer | yes | v1: must not exceed `seen_events`. v2: may exceed it after a live capture budget drops events. |
-| `truncated` | boolean | no | v2 only. A capture budget truncated the window. Defaults to `false`. |
+| `truncated` | boolean | v2 yes | A capture budget truncated the window. Defaults to `false` when omitted on input. |
 | `merged_from` | array of strings | no | v2 only. Fixture IDs that contributed to a merge. |
 | `events` | array | yes | Events in wire order. |
 

@@ -10,7 +10,7 @@
 # (`#![feature(asm_experimental_arch)]`), the `bpfel-unknown-none`
 # target (no prebuilt std artifacts — built via `-Z build-std=core` +
 # rust-src), and `bpf-linker`. The nightly's LLVM version must match
-# the LLVM feature nixpkgs' bpf-linker was built with (`llvm-21`);
+# the LLVM feature the pinned bpf-linker was built with (`llvm-23`);
 # nightly-2026-09-07 (LLVM 23.1.1) is the verified pairing with
 # bpf-linker 0.11.1.
 #
@@ -44,7 +44,9 @@ fi
 echo "==> rustup toolchain: ${NIGHTLY}"
 rustup toolchain install "${NIGHTLY}" --profile minimal --component rust-src
 
-RUSTC_LLVM="$(rustc +"${NIGHTLY}" --version --verbose | awk '/^LLVM version:/ {print $3}')"
+NIGHTLY_RUSTC="$(rustup which --toolchain "${NIGHTLY}" rustc)"
+NIGHTLY_BIN="$(dirname "${NIGHTLY_RUSTC}")"
+RUSTC_LLVM="$("${NIGHTLY_RUSTC}" --version --verbose | awk '/^LLVM version:/ {print $3}')"
 if [[ "${RUSTC_LLVM}" != 23.* ]]; then
   echo "FAIL: expected Rust LLVM 23.x, found ${RUSTC_LLVM}" >&2
   exit 1
@@ -57,10 +59,13 @@ echo "==> building sysdhardener-ebpf (bpfel-unknown-none, build-std=core)"
   # The crate's `.cargo/config.toml` supplies `--btf` + `-C debuginfo=1`
   # (bpf-linker generates `.BTF` from DWARF; without full debuginfo the
   # loader rejects the object with ParseError::NoBTF).
-  cargo +"${NIGHTLY}" build \
-    --release \
-    --target bpfel-unknown-none \
-    -Z build-std=core
+  PATH="${NIGHTLY_BIN}:${PATH}" \
+    RUSTC="${NIGHTLY_BIN}/rustc" \
+    RUSTDOC="${NIGHTLY_BIN}/rustdoc" \
+    "${NIGHTLY_BIN}/cargo" build \
+      --release \
+      --target bpfel-unknown-none \
+      -Z build-std=core
 )
 
 OUT="${EBPF_CRATE}/target/bpfel-unknown-none/release/sysdhardener-ebpf"

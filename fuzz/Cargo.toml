@@ -1,0 +1,28 @@
+[package]
+name = "sysdhardener-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+sysdhardener-core = { path = "../crates/sysdhardener-core" }
+sysdhardener-wire-format = { path = "../crates/sysdhardener-wire-format" }
+
+[profile.release]
+debug = true
+
+[[bin]]
+name = "fixture_parser"
+path = "fuzz_targets/fixture_parser.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "wire_decoder"
+path = "fuzz_targets/wire_decoder.rs"
+test = false
+doc = false

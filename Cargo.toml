@@ -10,7 +10,7 @@ members = [
 # The eBPF program crate requires a nightly toolchain (aya-ebpf needs
 # `asm_experimental_arch`) + the `bpfel-unknown-none` target; it is
 # built on a nightly-capable host, not by stable CI.
-exclude = ["crates/sysdhardener-ebpf"]
+exclude = ["crates/sysdhardener-ebpf", "fuzz"]
 
 [workspace.package]
 edition = "2024"

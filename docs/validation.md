@@ -28,6 +28,23 @@ TRACE logging is bounded by `--max-trace-events` (alias `--max-raw-events`) and 
 
 Live capture is bounded independently of logging. The default retention budget is 1,000,000 events and 256 MiB of estimated event data. `observe` also defaults to a 300,000 ms window; `attach` accepts `--duration-ms`; `bpf-observe` defaults to a 10,000 ms window. `--max-events`, `--max-bytes`, and `--duration-ms` (where applicable) override these limits. Once a budget is reached, later events are counted as dropped and the run is marked inconclusive: report `event_loss.truncated` is `true`, live coverage is `degraded`, and actionable settings are withheld. A duration-truncated spawn additionally reports `process_tree=partial` and `target_status=unknown`. The duration timer is one-shot and pending alarms are discarded before the previous signal handler is restored. `0` disables the corresponding count or duration limit.
 
+## Kernel-side and fuzz verification
+
+Stable CI stays separate from privileged/nightly work. `.github/workflows/kernel.yml`
+runs on a nightly schedule and manual dispatch:
+
+- `nightly-ebpf-build` enters the pinned Nix dev shell, builds the eBPF object,
+  builds the `bpf-observe` loader, runs the loader/object compatibility test,
+  and uploads the object artifact.
+- `bounded-fuzz-smoke` installs `cargo-fuzz` on nightly and runs the standalone
+  `fuzz/` targets for 30 seconds each. The targets are `fixture_parser` and
+  `wire_decoder`.
+
+The stable `scripts/ci.sh` gate does not depend on either job. Local bounded
+smoke on 2026-12-13 completed 29,739 fixture-parser runs and 109,831
+decoder runs with no crash. Deterministic fixed-seed parser/decoder fuzz tests
+remain part of stable CI.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

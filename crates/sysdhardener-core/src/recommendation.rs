@@ -301,9 +301,12 @@ pub fn recommend_restrict_address_families(
         verification: compatibility.verification_status(),
         source_ref: compatibility.source_ref().clone(),
     };
-    let unknown_address_family = bundle
-        .entries()
-        .any(|entry| matches!(entry.family(), AddressFamily::Other(tag) if tag != "capability"));
+    let unknown_address_family = bundle.entries().any(|entry| {
+        matches!(
+            entry.family(),
+            AddressFamily::Other(tag) if tag != "capability" && tag != "fs"
+        )
+    });
     let evidence_sufficient = coverage == CoverageQuality::Complete
         && bundle.dropped_events() == 0
         && !unknown_address_family;

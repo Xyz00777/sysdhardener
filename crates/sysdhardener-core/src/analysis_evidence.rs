@@ -17,9 +17,12 @@ pub(crate) fn assess_evidence(
     has_filesystem_evidence: bool,
     context: EvidenceContext,
 ) -> ActionableOutput {
-    let unknown_address_family = fixture.events().iter().any(
-        |event| matches!(event.address_family(), AddressFamily::Other(tag) if tag != "capability"),
-    );
+    let unknown_address_family = fixture.events().iter().any(|event| {
+        matches!(
+            event.address_family(),
+            AddressFamily::Other(tag) if tag != "capability" && tag != "fs"
+        )
+    });
     gate_actionable_output(EvidenceSignals {
         coverage: finding.coverage(),
         dropped_events: fixture.dropped_events(),

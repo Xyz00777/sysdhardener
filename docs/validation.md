@@ -45,6 +45,33 @@ smoke on 2026-12-13 completed 29,739 fixture-parser runs and 109,831
 decoder runs with no crash. Deterministic fixed-seed parser/decoder fuzz tests
 remain part of stable CI.
 
+## Disposable VM behavior matrix
+
+On a disposable systemd VM with Redis, Python 3, curl, and iproute2 installed,
+run the matrix as root with a trusted build of the CLI:
+
+```sh
+sudo bash scripts/vm-behavior-matrix.sh --disposable-vm /absolute/path/to/sysdhardener
+```
+
+The harness uses temporary units with dynamic users, loopback-only Redis and
+HTTP listeners, and a synthetic IPv4 fixture for each workload. It runs
+`systemd-analyze verify` before each phase and preserves reports, unit logs,
+effective drop-ins, and `results.tsv` under a private `/var/tmp` directory.
+It removes the temporary units and probe assets on exit.
+
+| Phase | Redis SET/GET and HTTP file read | Fixed AF_UNIX socket probe |
+| --- | --- | --- |
+| Baseline | Succeed | Allowed |
+| Generated `AF_INET` allowlist | Succeed | Blocked with `EAFNOSUPPORT` |
+| Deliberately restrictive `AF_UNIX` control | Both service failures detected | Allowed |
+| Rollback | Succeed again | Allowed again |
+
+All 18 recorded checks passed on Ubuntu 26.04.1, kernel `7.0.0-44-generic`,
+systemd `259.9-0ubuntu0.1`, Redis `8.0.5`, and Python `3.14.4`. This qualifies
+socket-family behavior on one kernel/systemd pair, not filesystem or capability
+enforcement, other host versions, or completeness of a captured workload.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

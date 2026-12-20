@@ -36,6 +36,11 @@ use crate::fixture::AddressFamily;
 pub const CONCISE_WARNING: &str =
     "# WARNING: settings below are provisional and unverified; validate before use.";
 
+/// The single systemd service section header emitted in every concise
+/// drop-in projection. It appears exactly once, immediately after the
+/// warning line; the settings follow it.
+pub const SERVICE_HEADER: &str = "[Service]";
+
 pub use crate::detailed_entry::DetailedEntry;
 
 /// The detailed projection: a vector of [`DetailedEntry`] values,
@@ -64,11 +69,12 @@ pub struct ConciseProjection {
 }
 
 impl ConciseProjection {
-    /// Construct an empty concise projection containing only [`CONCISE_WARNING`].
+    /// Construct an empty concise projection containing the warning and
+    /// the `[Service]` section header with no settings.
     #[must_use]
     pub fn empty() -> Self {
         Self {
-            lines: vec![CONCISE_WARNING.to_owned()],
+            lines: vec![CONCISE_WARNING.to_owned(), SERVICE_HEADER.to_owned()],
         }
     }
 
@@ -140,8 +146,9 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
             finding_index: None,
         });
     }
-    let mut lines: Vec<String> = Vec::with_capacity(findings.len() + 1);
+    let mut lines: Vec<String> = Vec::with_capacity(findings.len() + 2);
     lines.push(CONCISE_WARNING.to_owned());
+    lines.push(SERVICE_HEADER.to_owned());
     for (index, finding) in findings.iter().enumerate() {
         if finding.systemd_compatibility().is_unsupported() {
             continue;

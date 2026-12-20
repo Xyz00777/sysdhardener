@@ -48,9 +48,10 @@ fn observe_event_budget_is_inconclusive_and_records_drops() {
         .arg(target_binary())
         .output()
         .expect("observe runs");
-    assert!(
-        output.status.success(),
-        "bounded observe must still exit 0, stderr: {}",
+    assert_eq!(
+        output.status.code(),
+        Some(6),
+        "event-budget truncation must be inconclusive, stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     let value: serde_json::Value =
@@ -78,11 +79,9 @@ fn observe_event_budget_is_inconclusive_and_records_drops() {
         Some(false),
         "truncated live evidence must remain inconclusive"
     );
-    let conf = std::fs::read_to_string(dir.path().join("hardening.conf"))
-        .expect("hardening.conf readable");
     assert!(
-        !conf.contains("RestrictAddressFamilies="),
-        "truncated live evidence must not emit actionable settings"
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
     );
 }
 
@@ -101,9 +100,10 @@ fn duration_budget_marks_process_tree_and_target_status_incomplete() {
         .arg(sleepy_binary())
         .output()
         .expect("observe runs");
-    assert!(
-        output.status.success(),
-        "duration-bounded observe must exit 0, stderr: {}",
+    assert_eq!(
+        output.status.code(),
+        Some(6),
+        "duration-bounded observe with unknown target status must be inconclusive, stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     let value: serde_json::Value =

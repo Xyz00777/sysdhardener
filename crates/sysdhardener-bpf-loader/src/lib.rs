@@ -161,6 +161,11 @@ pub fn observe_cgroup_events_bounded(
                     max_events,
                     event,
                 );
+            } else {
+                // Count undecodable ring-buffer frames as dropped so loss
+                // accounting and the evidence gate fail closed.
+                seen = seen.saturating_add(1);
+                dropped = dropped.saturating_add(1);
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -179,6 +184,11 @@ pub fn observe_cgroup_events_bounded(
                 max_events,
                 event,
             );
+        } else {
+            // Count undecodable ring-buffer frames as dropped so loss
+            // accounting and the evidence gate fail closed.
+            seen = seen.saturating_add(1);
+            dropped = dropped.saturating_add(1);
         }
     }
     Ok(SockEventBatch {

@@ -22,6 +22,7 @@ const FIXTURE_WIRE_SRC: &str = include_str!("../src/fixture_wire.rs");
 const REPORT_SRC: &str = include_str!("../src/report.rs");
 const FINDING_SRC: &str = include_str!("../src/finding.rs");
 const EVIDENCE_SRC: &str = include_str!("../src/evidence.rs");
+const IDENTITY_SRC: &str = include_str!("../src/identity.rs");
 const RECOMMENDATION_SRC: &str = include_str!("../src/recommendation.rs");
 const SCHEMAS_DOC: &str = include_str!("../../../docs/schemas.md");
 
@@ -167,6 +168,7 @@ fn report_doc_field_tables_match_wire_structs() {
         struct_fields(RECOMMENDATION_SRC, "EventLoss"),
         struct_fields(RECOMMENDATION_SRC, "CompatibilityRisk"),
         struct_fields(EVIDENCE_SRC, "EvidenceDomainStatus"),
+        struct_fields(IDENTITY_SRC, "ProcessIdentity"),
     ]
     .into_iter()
     .flatten()
@@ -233,7 +235,11 @@ fn parsed_source_fields_are_sane() {
             "findings".to_owned(),
             "host_systemd_version".to_owned(),
             "known_gaps".to_owned(),
-            "observed_cgroups".to_owned()
+            "observed_cgroups".to_owned(),
+            "target_identity".to_owned(),
+            "expected_identity".to_owned(),
+            "identity_mismatch".to_owned(),
+            "identity_warning".to_owned()
         ]
     );
 }

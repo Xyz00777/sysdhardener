@@ -38,9 +38,12 @@
 
 mod arch;
 mod attach;
+mod attach_seize;
+mod attach_tree;
 mod capture;
 mod decode;
 mod fs_trace;
+mod identity;
 mod ptrace_abi;
 mod signal;
 mod spawn;
@@ -52,12 +55,13 @@ pub use attach::{
 };
 pub use capture::{
     ObserveError, PtraceObserver, observe_command, observe_command_with_limits,
-    observe_command_with_status,
+    observe_command_with_limits_and_identity, observe_command_with_status,
 };
 pub use decode::{
     DecodedSyscall, OBSERVER_SOURCE_ID, decode_syscall, decode_syscall_indexed,
     decode_syscall_indexed_fs,
 };
+pub use identity::{current_process_identity, read_process_identity};
 pub use syscall::{KNOWN_UNDELIVERED_SYSCALLS, SyscallNumber, syscall_number_from_regs};
 mod process_status;
 pub use process_status::{ObservationResult, TargetStatus};

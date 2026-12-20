@@ -14,7 +14,7 @@
 
 use sysdhardener_core::{
     CONCISE_WARNING, Capability, CoverageState, EvidenceContext, EvidenceDomain, Fixture,
-    OutputSummary, RestrictAddressFamilies, TargetStatus, parse_fixture_v1,
+    OutputSummary, RestrictAddressFamilies, SERVICE_HEADER, TargetStatus, parse_fixture_v1,
     run_analysis_from_fixture_with_context, serialize_report_v2,
 };
 
@@ -53,8 +53,8 @@ fn complete_fixture_is_actionable_and_records_evidence_metadata() {
     assert!(summary.finding.evidence_sufficient());
     assert_eq!(
         summary.concise.lines().len(),
-        2,
-        "complete fixture must keep the warning + setting line"
+        3,
+        "complete fixture must keep warning + [Service] + setting line"
     );
 
     let entry = summary
@@ -168,7 +168,7 @@ fn degraded_fixture_withholds_settings_but_keeps_report() {
             .withheld_reason()
             .is_some_and(|reason| reason.contains("address_families"))
     );
-    assert_eq!(summary.concise.lines(), &[CONCISE_WARNING]);
+    assert_eq!(summary.concise.lines(), &[CONCISE_WARNING, SERVICE_HEADER]);
     assert!(!summary.finding.evidence_sufficient());
     assert!(
         !summary.findings.is_empty(),
@@ -204,7 +204,7 @@ fn missing_target_status_withholds_settings() {
             .withheld_reason()
             .is_some_and(|reason| reason.contains("target_status"))
     );
-    assert_eq!(summary.concise.lines(), &[CONCISE_WARNING]);
+    assert_eq!(summary.concise.lines(), &[CONCISE_WARNING, SERVICE_HEADER]);
     assert!(!summary.findings.is_empty());
 }
 
@@ -218,7 +218,7 @@ fn event_loss_withholds_settings() {
         .withheld_reason()
         .expect("withheld reason");
     assert!(reason.contains("event_loss"), "reason: {reason}");
-    assert_eq!(summary.concise.lines(), &[CONCISE_WARNING]);
+    assert_eq!(summary.concise.lines(), &[CONCISE_WARNING, SERVICE_HEADER]);
 }
 
 #[test]

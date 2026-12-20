@@ -30,12 +30,14 @@ mod analysis_output;
 mod analysis_recommend;
 mod atomic_write;
 mod capability;
+mod capability_evidence;
 mod capture_limits;
 mod compatibility;
 mod concise_render;
 mod detailed_entry;
 mod error;
 mod evidence;
+mod evidence_context;
 mod evidence_gate;
 pub mod filesystem;
 mod filesystem_path;
@@ -48,6 +50,8 @@ mod fixture_serialize;
 mod fixture_sink;
 mod fixture_wire;
 mod fs_cluster;
+mod identity;
+mod identity_render;
 mod logging;
 mod observed_event;
 mod outcome;
@@ -63,6 +67,7 @@ mod schema;
 mod sink_outcome;
 mod sinks;
 mod sinks_render;
+mod sinks_render_labels;
 mod source_id;
 mod systemd_version;
 mod target_status;
@@ -77,9 +82,12 @@ pub use analysis::{
 };
 pub use capability::{
     ALL_CAPABILITIES, AMBIENT_CAPABILITIES_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_SOURCE_ID,
-    LinuxCapability, is_capability_event, recommend_ambient_capabilities,
-    recommend_capability_bounding_set, successfully_used_capabilities, syscall_to_capabilities,
-    syscall_to_inherent_capabilities,
+    LinuxCapability, syscall_to_capabilities, syscall_to_inherent_capabilities,
+};
+pub use capability_evidence::{
+    capability_has_complete_observation_mapping, is_capability_event, observed_capabilities,
+    possible_capabilities, recommend_ambient_capabilities, recommend_capability_bounding_set,
+    substantiated_capabilities, successfully_used_capabilities,
 };
 pub use capture_limits::{
     BoundedEventBuffer, CaptureLimit, CaptureLimits, CaptureStats, CapturedEvents,
@@ -106,9 +114,10 @@ pub use fixture_event_source::FixtureEventSource;
 pub use fixture_merge::merge_fixtures;
 pub use fixture_serialize::serialize_fixture_v2;
 pub use fixture_sink::FixtureFileSink;
+pub use identity::ProcessIdentity;
 pub use logging::RawEventLog;
 pub use observed_event::ObservedEvent;
-pub use outcome::{ProcessOutcome, exit_code_to_u8, usage_exit_code};
+pub use outcome::{InconclusiveReason, ProcessOutcome, exit_code_to_u8, usage_exit_code};
 pub use path_norm::{normalize_path, normalize_path_str};
 pub use ports::{Capability, CapabilityProbe, EventSource, OutputSink, combine_visibility};
 #[cfg(feature = "testing")]
@@ -118,8 +127,8 @@ pub use probe::{
     parse_status_visibility, read_proc_status,
 };
 pub use projection::{
-    CONCISE_WARNING, ConciseProjection, DetailedEntry, DetailedProjection, project_concise,
-    project_detailed,
+    CONCISE_WARNING, ConciseProjection, DetailedEntry, DetailedProjection, SERVICE_HEADER,
+    project_concise, project_detailed,
 };
 #[cfg(feature = "testing")]
 pub use projection_seam::{compatibility_risk_synthetic_for_test, finding_synthetic_for_test};

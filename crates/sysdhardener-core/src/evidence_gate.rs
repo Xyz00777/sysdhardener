@@ -21,6 +21,8 @@ pub struct EvidenceSignals {
     pub truncated: bool,
     /// Whether an address family outside the modeled set was observed.
     pub unknown_address_family: bool,
+    /// Whether the observer mode covers the complete address-family scope.
+    pub address_family_scope: CoverageState,
     /// Whether capability evidence was present.
     pub has_capability_evidence: bool,
     /// Whether filesystem evidence was present.
@@ -65,6 +67,12 @@ const fn address_domain(signals: EvidenceSignals) -> EvidenceDomainStatus {
             EvidenceDomain::AddressFamilies,
             CoverageState::Partial,
             "an address family outside the modeled set was observed",
+        )
+    } else if !signals.address_family_scope.is_sufficient() {
+        EvidenceDomainStatus::new(
+            EvidenceDomain::AddressFamilies,
+            CoverageState::Partial,
+            "observer mode does not cover the complete address-family scope",
         )
     } else {
         EvidenceDomainStatus::new(

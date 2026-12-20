@@ -33,11 +33,15 @@ pub(crate) mod app;
 #[cfg(feature = "bpf-observe")]
 pub(crate) mod bpf_observe;
 pub(crate) mod cli;
+pub(crate) mod cli_attach;
+pub(crate) mod cli_identity;
 pub(crate) mod cli_merge;
 pub(crate) mod cli_observe;
 pub(crate) mod compat_warn;
 pub(crate) mod finalize;
 pub(crate) mod live_capture;
+pub(crate) mod live_modes;
+pub(crate) mod live_outcome;
 pub(crate) mod outcome_map;
 pub(crate) mod sinks_select;
 pub(crate) mod target_status;
@@ -119,7 +123,7 @@ fn main() -> ExitCode {
                 }
                 return app::exit_code_for_usage_error();
             }
-            let outcome = app::run_observe(args);
+            let outcome = live_modes::run_observe(args);
             app::write_stderr_diagnostics(&outcome);
             app::exit_code_for_outcome(&outcome)
         }
@@ -134,7 +138,7 @@ fn main() -> ExitCode {
                 }
                 return app::exit_code_for_usage_error();
             }
-            let outcome = app::run_attach(args);
+            let outcome = live_modes::run_attach(args);
             app::write_stderr_diagnostics(&outcome);
             app::exit_code_for_outcome(&outcome)
         }

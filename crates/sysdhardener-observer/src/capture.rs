@@ -43,8 +43,9 @@ use std::collections::HashMap;
 use std::process::Command;
 use std::sync::atomic::Ordering;
 
-use sysdhardener_core::{BoundedEventBuffer, CaptureLimits, ObservedEvent};
+use sysdhardener_core::{BoundedEventBuffer, CaptureLimits, ObservedEvent, ProcessIdentity};
 
+use crate::identity::current_process_identity;
 use crate::ptrace_abi::{capture_entry, handle_exit, read_regs};
 use crate::signal::{
     FORWARD_SIGNAL, alarm_fired, arm_timer, disarm_timer, handle_forward_flag,
@@ -87,6 +88,14 @@ pub enum ObserveError {
         /// The ptrace operation that was denied.
         operation: &'static str,
         /// The target pid.
+        pid: i32,
+        /// The errno returned by ptrace.
+        errno: i32,
+    },
+    /// A `PTRACE_INTERRUPT` transition failed.
+    #[error("ptrace interrupt failed for pid {pid} (errno {errno})")]
+    Interrupt {
+        /// The thread whose interrupt failed.
         pid: i32,
         /// The errno returned by ptrace.
         errno: i32,
@@ -147,16 +156,43 @@ pub fn observe_command_with_limits(
     command: &mut Command,
     limits: CaptureLimits,
 ) -> Result<ObservationResult, ObserveError> {
+    observe_command_with_limits_and_identity(command, limits, None)
+}
+
+/// Spawn `command` under explicit limits with an optional target execution
+/// identity. Changing identity requires root; specifying the current
+/// identity is accepted without privilege changes.
+///
+/// # Errors
+/// Returns [`ObserveError`] when spawning, credential transition, or
+/// tracing fails.
+pub fn observe_command_with_limits_and_identity(
+    command: &mut Command,
+    limits: CaptureLimits,
+    identity: Option<&ProcessIdentity>,
+) -> Result<ObservationResult, ObserveError> {
     let _guard = OBSERVE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sig_guard = install_forward_handlers();
-    let pid = spawn_tracee(command)?;
+    let current = current_process_identity();
+    let changes_identity = identity.is_some_and(|requested| requested != &current);
+    if changes_identity && unsafe { libc::geteuid() } != 0 {
+        return Err(ObserveError::Spawn(
+            "changing target uid/gid/groups requires root".to_owned(),
+        ));
+    }
+    let identity_change = changes_identity.then_some(identity).flatten();
+    let pid = spawn_tracee(command, identity_change)?;
     let capture = run_trace_loop(&[pid], TraceMode::Spawn, limits)?;
+    let actual = identity.cloned().unwrap_or(current);
     Ok(ObservationResult::new(
         capture.events,
         capture.main_status,
         capture.stats,
+        sysdhardener_core::CoverageState::Complete,
+        false,
+        Some(actual),
     ))
 }
 
@@ -202,6 +238,7 @@ pub(super) fn run_trace_loop(
     // Parent: drive the trace loop over the whole process tree.
     let mut events = BoundedEventBuffer::new(limits);
     let mut main_status = TargetStatus::Unknown;
+    let mut interrupted = false;
     let mut tracees: HashMap<libc::pid_t, TraceeState> = initial_pids
         .iter()
         .map(|&p| (p, TraceeState::new()))
@@ -220,6 +257,7 @@ pub(super) fn run_trace_loop(
         }
         if mode == TraceMode::Attach && FORWARD_SIGNAL.load(Ordering::SeqCst) != 0 {
             FORWARD_SIGNAL.store(0, Ordering::SeqCst);
+            interrupted = true;
             break;
         }
         if mode == TraceMode::Spawn && handle_forward_flag(guard.tracees) {
@@ -336,5 +374,6 @@ pub(super) fn run_trace_loop(
         events: captured.events,
         main_status,
         stats: captured.stats,
+        interrupted,
     })
 }

@@ -24,8 +24,8 @@ use std::fs;
 
 use sysdhardener_core::{
     AddressFamily, CONCISE_WARNING, Capability, ConciseProjection, DetailedProjection, Finding,
-    Report, RestrictAddressFamilies, aggregate_address_family_evidence, parse_fixture_v1,
-    project_concise, project_detailed, recommend_restrict_address_families, serialize_report_v2,
+    RestrictAddressFamilies, SERVICE_HEADER, aggregate_address_family_evidence, parse_fixture_v1,
+    project_concise, project_detailed, recommend_restrict_address_families,
 };
 
 fn recommend(path: &str, visibility: Capability) -> Finding {
@@ -142,12 +142,17 @@ fn concise_projection_has_warning_line_then_only_settings() {
     let concise: ConciseProjection =
         project_concise(std::slice::from_ref(&finding)).expect("happy projection");
     let lines: Vec<String> = lines_of(&concise);
-    assert_eq!(lines.len(), 2, "warning + one setting; got {lines:?}");
+    assert_eq!(
+        lines.len(),
+        3,
+        "warning + [Service] + one setting; got {lines:?}"
+    );
     assert_eq!(lines.first().map(String::as_str), Some(CONCISE_WARNING));
+    assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
     let setting: &str = lines
-        .get(1)
+        .get(2)
         .map(String::as_str)
-        .expect("second line is the setting");
+        .expect("third line is the setting");
     assert!(
         setting.starts_with("RestrictAddressFamilies="),
         "setting must begin with the directive: {setting:?}"
@@ -178,6 +183,12 @@ fn concise_projection_emits_one_warning_for_multiple_findings() {
         "the concise projection must contain exactly one file-level warning: {lines:?}"
     );
     assert_eq!(lines.first().map(String::as_str), Some(CONCISE_WARNING));
+    assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
+    assert_eq!(
+        lines.iter().filter(|line| *line == SERVICE_HEADER).count(),
+        1,
+        "the [Service] header must appear exactly once: {lines:?}"
+    );
 }
 
 #[test]
@@ -187,9 +198,10 @@ fn every_concise_setting_maps_to_one_finding() {
     let concise: ConciseProjection =
         project_concise(&[happy.clone(), degraded.clone()]).expect("projection");
     let lines: Vec<String> = lines_of(&concise);
-    assert_eq!(lines.len(), 3, "warning + two settings");
+    assert_eq!(lines.len(), 4, "warning + header + two settings");
     assert_eq!(lines.first().map(String::as_str), Some(CONCISE_WARNING));
-    let setting_lines: Vec<String> = lines.get(1..).unwrap_or_default().to_vec();
+    assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
+    let setting_lines: Vec<String> = lines.get(2..).unwrap_or_default().to_vec();
     let findings: Vec<Finding> = vec![happy, degraded];
     for setting in &setting_lines {
         let (directive, value) = parse_concise_setting(setting);
@@ -212,9 +224,10 @@ fn concise_projection_surfaces_contradictory_finding_setting() {
     let concise: ConciseProjection =
         project_concise(std::slice::from_ref(&contradictory)).expect("projection");
     let lines: Vec<String> = lines_of(&concise);
-    assert_eq!(lines.len(), 2);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
     let (_, value) = lines
-        .get(1)
+        .get(2)
         .map(String::as_str)
         .expect("setting line")
         .split_once('=')
@@ -238,39 +251,16 @@ fn detailed_projection_empty_findings_is_empty() {
 }
 
 #[test]
-fn report_v2_round_trip_with_findings_then_projections() {
-    let happy = recommend_happy();
-    let findings = [happy];
-    let report: Report<'_> = Report::with_findings(&findings);
-    let bytes: Vec<u8> = serialize_report_v2(&report).expect("report must serialize");
-    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("valid JSON");
-    assert_eq!(
-        value
-            .get("schema_version")
-            .and_then(serde_json::Value::as_i64),
-        Some(2)
-    );
-    let detailed: DetailedProjection = project_detailed(report.findings());
-    let concise: ConciseProjection = project_concise(report.findings()).expect("projection");
-    assert_eq!(detailed.entries().len(), 1);
-    assert_eq!(lines_of(&concise).len(), 2);
-    assert_eq!(
-        lines_of(&concise).first().map(String::as_str),
-        Some(CONCISE_WARNING)
-    );
-    let _ = happy;
-}
-
-#[test]
 fn concise_projection_matches_bounded_golden_for_canonical_finding() {
     let happy = recommend_happy();
     let concise: ConciseProjection =
         project_concise(std::slice::from_ref(&happy)).expect("happy projection");
     let lines: Vec<String> = lines_of(&concise);
-    assert_eq!(lines.len(), 2);
+    assert_eq!(lines.len(), 3);
     assert_eq!(lines.first().map(String::as_str), Some(CONCISE_WARNING));
+    assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
     assert_eq!(
-        lines.get(1).map(String::as_str),
+        lines.get(2).map(String::as_str),
         Some("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6")
     );
     insta::assert_snapshot!("concise_canonical_happy", lines.join("\n"));

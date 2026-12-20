@@ -233,9 +233,15 @@ fn ebpf_unknown_outcome_preserves_capabilities() {
     let drop_caps = recommend_capability_bounding_set(&events);
     assert!(!drop_caps.contains(&LinuxCapability::IpcLock));
     assert!(!drop_caps.contains(&LinuxCapability::NetRaw));
-    assert!(!drop_caps.contains(&LinuxCapability::NetAdmin));
+    assert!(
+        drop_caps.contains(&LinuxCapability::NetAdmin),
+        "packet socket evidence must not preserve CAP_NET_ADMIN"
+    );
 
     let err_events = [make_cap_event("mlock2", EventOutcome::Error)];
     let drop_err = recommend_capability_bounding_set(&err_events);
-    assert!(drop_err.contains(&LinuxCapability::IpcLock));
+    assert!(
+        !drop_err.contains(&LinuxCapability::IpcLock),
+        "an observed failed attempt is ambiguous evidence and must stay out of the drop list"
+    );
 }

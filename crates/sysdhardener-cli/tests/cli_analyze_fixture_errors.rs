@@ -172,9 +172,8 @@ fn processing_failure_exits_four_with_no_output_files() {
 #[test]
 fn partial_sink_failure_preserves_other_outputs_and_exits_five() {
     let dir = unique_tempdir("partial-sink");
-    // Arrange the *detailed* output path to be an existing
-    // directory so `File::create` returns `IsADirectory` and the
-    // detailed sink fails; the concise + JSON sinks should still
+    // Arrange the *detailed* output path to be an existing directory so
+    // `File::create` returns `IsADirectory`; the JSON sink must still
     // succeed and exit should be 5.
     let blocked = dir.path().join("findings.txt");
     std::fs::create_dir(&blocked).expect("blocked dir should be creatable");
@@ -193,10 +192,6 @@ fn partial_sink_failure_preserves_other_outputs_and_exits_five() {
         Some(5),
         "expected exit 5 on partial sink failure, stderr: {}",
         String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        dir.path().join("hardening.conf").is_file(),
-        "concise output (hardening.conf) must be preserved on partial failure"
     );
     assert!(
         json_path.is_file(),
@@ -255,7 +250,10 @@ fn analyze_fixture_accepts_options_before_positional_fixture() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(
+        !dir.path().join("hardening.conf").exists(),
+        "report-only is the default; no configuration file may be written"
+    );
 }
 
 #[test]

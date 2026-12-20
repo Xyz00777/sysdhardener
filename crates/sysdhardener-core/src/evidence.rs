@@ -6,7 +6,8 @@
 use serde::Serialize;
 
 use crate::fixture::CoverageQuality;
-use crate::target_status::TargetStatus;
+
+pub use crate::evidence_context::EvidenceContext;
 
 /// How the evidence for one run was acquired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -129,110 +130,6 @@ impl EvidenceDomainStatus {
     #[must_use]
     pub const fn detail(&self) -> &'static str {
         self.detail
-    }
-}
-
-/// Observation-mode context that cannot be derived from fixture bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EvidenceContext {
-    execution_context: ExecutionContext,
-    process_tree: CoverageState,
-    target_status: CoverageState,
-    target_outcome: TargetStatus,
-}
-
-impl EvidenceContext {
-    /// A parsed fixture has no live process tree or target status.
-    #[must_use]
-    pub const fn fixture() -> Self {
-        Self::new(CoverageState::NotApplicable, CoverageState::NotApplicable)
-    }
-
-    /// A spawned target whose final status and process tree were observed.
-    #[must_use]
-    pub const fn live_observed() -> Self {
-        Self {
-            execution_context: ExecutionContext::LiveObserved,
-            process_tree: CoverageState::Complete,
-            target_status: CoverageState::Complete,
-            target_outcome: TargetStatus::Unknown,
-        }
-    }
-
-    /// A spawned target whose observation window ended before its
-    /// termination was observed.
-    #[must_use]
-    pub const fn live_observed_incomplete() -> Self {
-        Self {
-            execution_context: ExecutionContext::LiveObserved,
-            process_tree: CoverageState::Partial,
-            target_status: CoverageState::Unknown,
-            target_outcome: TargetStatus::Unknown,
-        }
-    }
-
-    /// An attached target: the existing process tree is not yet complete.
-    #[must_use]
-    pub const fn attach_observed() -> Self {
-        Self {
-            execution_context: ExecutionContext::AttachObserved,
-            process_tree: CoverageState::Partial,
-            target_status: CoverageState::NotApplicable,
-            target_outcome: TargetStatus::NotApplicable,
-        }
-    }
-
-    /// A cgroup-wide observation with no single spawned target status.
-    #[must_use]
-    pub const fn cgroup_observed() -> Self {
-        Self {
-            execution_context: ExecutionContext::CgroupObserved,
-            process_tree: CoverageState::Complete,
-            target_status: CoverageState::NotApplicable,
-            target_outcome: TargetStatus::NotApplicable,
-        }
-    }
-
-    /// Build a fixture context from explicit coverage states.
-    #[must_use]
-    pub const fn new(process_tree: CoverageState, target_status: CoverageState) -> Self {
-        Self {
-            execution_context: ExecutionContext::Fixture,
-            process_tree,
-            target_status,
-            target_outcome: TargetStatus::NotApplicable,
-        }
-    }
-
-    /// Attach the observed target's final status.
-    #[must_use]
-    pub const fn with_target_outcome(mut self, outcome: TargetStatus) -> Self {
-        self.target_outcome = outcome;
-        self
-    }
-
-    /// How this run acquired its evidence.
-    #[must_use]
-    pub const fn execution_context(&self) -> ExecutionContext {
-        self.execution_context
-    }
-
-    /// Process-tree coverage for this observation mode.
-    #[must_use]
-    pub const fn process_tree(&self) -> CoverageState {
-        self.process_tree
-    }
-
-    /// Target-status coverage for this observation mode.
-    #[must_use]
-    pub const fn target_status(&self) -> CoverageState {
-        self.target_status
-    }
-
-    /// Final target status carried into the report.
-    #[must_use]
-    pub const fn target_outcome(&self) -> TargetStatus {
-        self.target_outcome
     }
 }
 

@@ -1,5 +1,6 @@
 //! Integration test: raw socket calls (type=raw) must be detected as capability evidence
-//! so that `CAP_NET_RAW` and `CAP_NET_ADMIN` are preserved and added to `AmbientCapabilities`.
+//! so that `CAP_NET_RAW` is preserved and added to `AmbientCapabilities`, while
+//! `CAP_NET_ADMIN` is never unconditionally ambient-granted.
 
 #![allow(
     clippy::expect_used,
@@ -48,7 +49,7 @@ fn raw_socket_event_is_identified_as_capability_evidence() {
 }
 
 #[test]
-fn raw_socket_in_fixture_preserves_net_raw_and_net_admin() {
+fn raw_socket_in_fixture_preserves_net_raw_without_net_admin_ambient() {
     let raw_sock = ObservedEvent::new(
         SourceId::from_static("SRC-01"),
         "evt-001".to_string(),
@@ -83,9 +84,10 @@ fn raw_socket_in_fixture_preserves_net_raw_and_net_admin() {
             .contains(&LinuxCapability::NetRaw)
     );
     assert!(
-        ambient
+        !ambient
             .recommended_capabilities()
-            .contains(&LinuxCapability::NetAdmin)
+            .contains(&LinuxCapability::NetAdmin),
+        "raw sockets must not ambient-grant CAP_NET_ADMIN"
     );
 
     let bounding = summary
@@ -95,7 +97,8 @@ fn raw_socket_in_fixture_preserves_net_raw_and_net_admin() {
     assert!(bounding.is_some(), "bounding finding should be present");
     let bounding = bounding.unwrap();
     // Bounding set recommended_capabilities contains the dropped capabilities (~CAP_X).
-    // It must NOT drop CAP_NET_RAW or CAP_NET_ADMIN!
+    // Raw/packet socket evidence substantiates CAP_NET_RAW only; CAP_NET_ADMIN is
+    // a separate unobserved capability and remains in the drop candidate.
     assert!(
         !bounding
             .recommended_capabilities()
@@ -103,10 +106,10 @@ fn raw_socket_in_fixture_preserves_net_raw_and_net_admin() {
         "CAP_NET_RAW must not be dropped"
     );
     assert!(
-        !bounding
+        bounding
             .recommended_capabilities()
             .contains(&LinuxCapability::NetAdmin),
-        "CAP_NET_ADMIN must not be dropped"
+        "CAP_NET_ADMIN must remain a drop candidate when only raw sockets were observed"
     );
 
     assert_eq!(
@@ -170,7 +173,7 @@ fn af_packet_socket_event_is_identified_as_capability_evidence() {
 }
 
 #[test]
-fn af_packet_in_fixture_preserves_net_raw_and_net_admin() {
+fn af_packet_in_fixture_preserves_net_raw_without_net_admin_ambient() {
     let packet_sock = ObservedEvent::new(
         SourceId::from_static("SRC-01"),
         "evt-001".to_string(),
@@ -197,8 +200,9 @@ fn af_packet_in_fixture_preserves_net_raw_and_net_admin() {
             .contains(&LinuxCapability::NetRaw)
     );
     assert!(
-        ambient
+        !ambient
             .recommended_capabilities()
-            .contains(&LinuxCapability::NetAdmin)
+            .contains(&LinuxCapability::NetAdmin),
+        "packet sockets must not ambient-grant CAP_NET_ADMIN"
     );
 }

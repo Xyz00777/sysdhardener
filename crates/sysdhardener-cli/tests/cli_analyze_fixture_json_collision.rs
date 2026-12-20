@@ -62,6 +62,7 @@ fn json_path_colliding_with_selected_concise_sink_is_rejected_with_exit_2() {
         .arg(fixture_path("happy.json"))
         .arg("--output-dir")
         .arg(dir.path())
+        .arg("--emit-config")
         .arg("--json")
         .arg(&colliding)
         .assert()

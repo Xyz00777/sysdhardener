@@ -13,9 +13,10 @@ use crate::report::{Report, serialize_report_v2};
 
 pub(crate) fn project_outputs(
     findings: &[Finding],
+    skip_unlinked: bool,
 ) -> Result<(DetailedProjection, ConciseProjection), Error> {
     let detailed = project_detailed(findings);
-    let concise = if findings.is_empty() {
+    let concise = if findings.is_empty() || skip_unlinked {
         ConciseProjection::empty()
     } else {
         project_concise(findings).map_err(|e| phase_failed("project", e))?
@@ -33,7 +34,7 @@ pub(crate) fn serialize_output(
     host: Option<crate::systemd_version::SystemdVersion>,
     known_gaps: &[&'static str],
     observed_cgroups: &[String],
-    context: EvidenceContext,
+    context: &EvidenceContext,
     actionability: &ActionableOutput,
     event_loss: EventLoss,
 ) -> Result<Vec<u8>, Error> {

@@ -30,8 +30,9 @@ It acts as a **recommendation engine only**: it derives candidate configurations
 - **Live Process Tracing (`observe`):** Spawns your application under a `ptrace` observer, tracking all forks, threads, and child processes to capture network socket creation, Linux capabilities, and filesystem write paths.
 - **Process Attachment (`attach`):** Attaches non-invasively via `PTRACE_SEIZE` to an already-running service daemon (or via eBPF cgroup hooks with `--features bpf-observe`).
 - **Dynamic Host Version Gating:** Probes the target host's `systemd` version at runtime to omit directives unsupported by your system (for example, `RestrictAddressFamilies=` is available since v211).
-- **Two-View Output Sinks:** Emits a provisional drop-in candidate (`hardening.conf`) and a transparent human-readable audit log (`findings.txt`) for review and validation.
-- **Structured Uncertainty & Provenance:** Outputs an optional machine-readable JSON report (`report.json`) detailing basis evidence, observation gaps, and unverified edge cases.
+- **Report-Only Default and Optional Drop-In:** Writes a transparent human-readable audit log (`findings.txt`) by default; `--emit-config` writes an actionable `[Service]` drop-in (`hardening.conf`) only when evidence is sufficient.
+- **Structured Uncertainty & Provenance:** Outputs an optional machine-readable JSON report (`report.json`) detailing basis evidence, observation gaps, execution identity, and unverified edge cases.
+- **Execution Identity Context:** Records actual target UID/GID/supplementary groups and warns on identity mismatch or unspecified root observation (`--target-uid`, `--target-gid`, `--target-groups`).
 - **Deterministic Fixture Replay (`analyze-fixture`):** Allows analyzing pre-captured trace envelopes for reproducible testing and CI pipelines.
 
 ---
@@ -47,15 +48,23 @@ sysdhardener observe --output-dir ./hardening-out -- /usr/bin/<service-binary> <
 ```
 
 - When you stop the service (via `SIGINT` / Ctrl+C, or `SIGTERM` from `systemctl stop`), `sysdhardener` forwards the signal for clean service shutdown, finalizes analysis, and writes the recommendation artifacts.
+- Pass `--emit-config` to write `hardening.conf` when evidence is sufficient; report-only is the default.
 - Pass `--show-pids` to include per-process (PID) attribution in the detailed findings report.
+- Use `--target-uid`, `--target-gid`, and `--target-groups` (root required to change credentials) to run the target under the service identity and record it in reports.
 
 ### 2. Attach to a Running Process
 
-Attach to an existing process PID via `ptrace`:
+Attach to an existing process PID via `ptrace` (existing descendants are
+discovered by cgroup membership or a `/proc` fallback; partial attachment is
+reported and withholds actionable output):
 
 ```sh
 sysdhardener attach --output-dir ./hardening-out <process-id>
 ```
+
+Pass `--target-uid`/`--target-gid` to compare the observed target identity
+against the expected service context; mismatches are recorded in the detailed
+and JSON reports and warned on stderr.
 
 ### 3. Capture, Replay, and Merge Windows
 
@@ -88,21 +97,27 @@ sysdhardener analyze-fixture --output-dir ./hardening-out crates/sysdhardener-co
 
 ## Output Artifacts
 
-Running `sysdhardener` produces separate, purpose-built files in `--output-dir`:
+Running `sysdhardener` is **report-only by default**: it writes diagnostic
+findings and leaves configuration generation as an explicit opt-in.
 
-### 1. `hardening.conf` (Concise systemd Drop-In)
-A configuration fragment ready for inspection and placement under `/etc/systemd/system/<unit>.service.d/`:
+### 1. `hardening.conf` (Optional systemd Drop-In, `--emit-config`)
+Pass `--emit-config` to write an actionable systemd drop-in. The file is only
+created when the central evidence gate marks the run actionable; incomplete
+evidence refuses the file with a diagnostic and preserves the detailed/JSON
+reports. The output contains a single warning line, exactly one `[Service]`
+header, and the derived settings:
 ```ini
 # WARNING: settings below are provisional and unverified; validate before use.
+[Service]
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-CapabilityBoundingSet=~CAP_SYS_ADMIN ~CAP_NET_ADMIN
+CapabilityBoundingSet=~CAP_SYS_ADMIN
 AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=yes
 ProtectControlGroups=yes
 ReadWritePaths=/var/log/my-service /var/lib/my-service
 ```
-*(This illustrative fragment assumes no observed home-path access; home accesses change the `ProtectHome=` candidate as described below. Systemd drop-in override files like `override.conf` require these directives under a `[Service]` section header.)*
+*(This illustrative fragment assumes no observed home-path access; home accesses change the `ProtectHome=` candidate as described below. Validate every generated drop-in with `systemd-analyze verify` before use.)*
 
 ### 2. `findings.txt` (Detailed Audit Report)
 A human-readable record listing every proposed directive alongside observed syscall counts, risk levels, and justifications:
@@ -124,13 +139,28 @@ Understanding what `sysdhardener` is-and is not-capable of is essential for prop
 - **Dynamic Host Version Gating:** Queries active `systemd --version` to omit unsupported directives on older hosts.
 - **Dual Transparency:** Emits both concise drop-in candidates (`hardening.conf`) and evidence audit records (`findings.txt`), plus optional machine envelopes (`report.json`).
 
+### Directive Coverage Summary
+
+| Directive | Status |
+| --- | --- |
+| `RestrictAddressFamilies=` | Implemented; actionable output gated |
+| `CapabilityBoundingSet=` | Implemented; evidence-classified |
+| `AmbientCapabilities=` | Implemented; evidence-classified |
+| `ProtectSystem=` | Implemented; actionable output gated |
+| `ProtectHome=` | Implemented; actionable output gated |
+| `ProtectControlGroups=` | Implemented; actionable output gated |
+| `ReadWritePaths=` | Implemented; actionable output gated |
+
+See [`docs/directive-coverage.md`](docs/directive-coverage.md) for evidence
+requirements, systemd version constraints, planned directives, and directives
+that are not safely derivable from syscall observation.
+
 ### Boundaries & Limitations (Out of Scope)
 - **Recommendation Engine Only:** The tool **never applies** hardening directly to running services or unit files. All settings are provisional and unverified candidates that require validation in staging before use.
 - **Dynamic Profiling Window:** Observation is strictly dynamic. Syscalls and file paths not exercised during profiling (e.g. error handlers, log rotations, failover routines, periodic maintenance) will not generate events. Absence of evidence is *provisional*, never mathematical proof of non-use.
-- **Drop-In Section Header (`[Service]`):** Emitted `hardening.conf` contains raw key=value directives. Systemd drop-in override files (`override.conf`) require the `[Service]` header to be parsed (e.g. `{ echo "[Service]"; cat hardening.conf; } | sudo tee .../override.conf`).
-- **Unmodeled Directives:** Does **not** derive `SystemCallFilter=` (seccomp allow/block lists are deferred research), `MemoryDenyWriteExecute=`, `ProtectKernelTunables=`, `ProtectKernelModules=`, `PrivateTmp=`, `PrivateDevices=`, `ProtectClock=`, `RestrictNamespaces=`, or MAC/LSM policies (SELinux/AppArmor).
+- **Directive Coverage:** The complete implemented, planned, deferred, and non-derivable directive matrix is in [`docs/directive-coverage.md`](docs/directive-coverage.md). Does **not** derive `SystemCallFilter=` (seccomp allow/block lists are deferred research), `MemoryDenyWriteExecute=`, `ProtectKernelTunables=`, `ProtectKernelModules=`, `PrivateTmp=`, `PrivateDevices=`, `ProtectClock=`, `RestrictNamespaces=`, or MAC/LSM policies (SELinux/AppArmor).
 - **Filesystem Context & Path Placement:** With observed accepted accesses under `/home`, `/root`, or `/run/user`, the candidate is `ProtectHome=read-only` from systemd v214, not `yes`. A candidate write exception is the observed path's parent cluster, not its siblings. On known v214-v230 hosts, a home write has no supported `ReadWritePaths=` exception (available since v231), so `ProtectHome` is omitted rather than blocking that observed write; protection is consequently not provided for that home access. From v231, the read-only candidate is paired with the derived exception when it is safely scoped. In one fresh Ubuntu 26.04/systemd 259.5/Redis 8.0.5 disposable-QEMU run (2026-10-11), `/root/data` writes succeeded and `/root/.ssh` writes failed read-only under a transient unit using the generated candidate. This validates only that case; candidates remain provisional and require validation on the target system.
-- **Least-Privilege Observation:** `observe` needs no extra capability because it traces its own child. `attach` uses same-uid descendant permissions; `CAP_SYS_PTRACE` is only required for a process the caller cannot already trace. `bpf-observe` requires `CAP_BPF` and `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback. Missing capabilities produce a typed refusal naming the requirement. Observation never changes the target's uid, gid, or credentials. Non-root observation remains permitted but reports degraded visibility.
+- **Least-Privilege Observation:** `observe` needs no extra capability because it traces its own child, unless `--target-uid`/`--target-gid` explicitly changes the child identity (requires root). `attach` uses same-uid descendant permissions; `CAP_SYS_PTRACE` is only required for a process the caller cannot already trace. `bpf-observe` requires `CAP_BPF` and `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback. Missing capabilities produce a typed refusal naming the requirement. Attach never changes the target's credentials; observe changes them only for an explicit target identity request. Non-root observation remains permitted but reports degraded visibility.
 - **Kernel & Architecture Scope:** Runtime observation derives purely from syscalls. Complex arbitrary mount namespace re-binds and non-syscall LSM audits (e.g. SELinux/AppArmor) are **deferred** research areas.
 - **Non-Invasive Execution:** On exit, observers cleanly detach, restoring process execution and signal state without residue.
 
@@ -142,11 +172,12 @@ The CLI uses distinct, machine-parsable exit codes:
 
 | Code | Meaning | Description |
 | :--- | :--- | :--- |
-| `0` | Success | Analysis succeeded and all selected output sinks were written. |
+| `0` | Success | Analysis succeeded, the live observation was conclusive (or this was an explicit fixture analysis), and all selected output sinks were written. |
 | `2` | Usage Error | Invalid CLI arguments (e.g., missing mandatory flags or selecting no sinks). |
 | `3` | Invalid Input | Malformed fixture data or unsupported schema version. |
 | `4` | Processing Failed | Internal processing failure (e.g. uncreatable output directory). |
 | `5` | Partial Sink Failure | One or more file sinks failed to write, but remaining valid outputs were preserved. |
+| `6` | Inconclusive | Live observation was not conclusive: nonzero/signaled/unknown target status, empty capture, event loss/truncation, or interrupted attach. Reports are still written; configuration is withheld. |
 
 ---
 
@@ -198,6 +229,7 @@ For coding standards, architectural invariants (including the 250 pure-LOC ceili
 | **Architectural Decisions** | [`docs/decisions.md`](docs/decisions.md) |
 | **Wire & Report Schemas** | [`docs/schemas.md`](docs/schemas.md) |
 | **Capture, Replay, and Merge** | [`docs/capture-replay.md`](docs/capture-replay.md) |
+| **Directive Coverage Matrix** | [`docs/directive-coverage.md`](docs/directive-coverage.md) |
 | **Research Baseline** | [`docs/research.md`](docs/research.md) |
 | **Reference Validation** | [`docs/validation.md`](docs/validation.md) |
 | **Contribution Guide** | [`CONTRIBUTING.md`](CONTRIBUTING.md) |

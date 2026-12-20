@@ -68,3 +68,8 @@ name = "fs_target"
 path = "src/bin/fs_target.rs"
 required-features = ["test-target"]
 
+[[bin]]
+name = "parent_child_target"
+path = "src/bin/parent_child_target.rs"
+required-features = ["test-target"]
+

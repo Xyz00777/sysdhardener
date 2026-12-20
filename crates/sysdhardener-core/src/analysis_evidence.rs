@@ -10,24 +10,28 @@ use crate::finding::Finding;
 use crate::fixture::{AddressFamily, Fixture};
 
 /// Build the gate signals from the analysis evidence.
+pub(crate) fn has_unknown_address_family(fixture: &Fixture) -> bool {
+    fixture.events().iter().any(|event| {
+        matches!(
+            event.address_family(),
+            AddressFamily::Other(tag) if tag != "capability" && tag != "fs"
+        )
+    })
+}
+
 pub(crate) fn assess_evidence(
     fixture: &Fixture,
     finding: &Finding,
     has_capability_evidence: bool,
     has_filesystem_evidence: bool,
-    context: EvidenceContext,
+    context: &EvidenceContext,
 ) -> ActionableOutput {
-    let unknown_address_family = fixture.events().iter().any(|event| {
-        matches!(
-            event.address_family(),
-            AddressFamily::Other(tag) if tag != "capability" && tag != "fs"
-        )
-    });
     gate_actionable_output(EvidenceSignals {
         coverage: finding.coverage(),
         dropped_events: fixture.dropped_events(),
         truncated: fixture.truncated(),
-        unknown_address_family,
+        unknown_address_family: has_unknown_address_family(fixture),
+        address_family_scope: context.address_family_scope(),
         has_capability_evidence,
         has_filesystem_evidence,
         process_tree: context.process_tree(),

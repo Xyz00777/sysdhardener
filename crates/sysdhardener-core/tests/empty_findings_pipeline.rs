@@ -18,7 +18,7 @@
 
 use sysdhardener_core::{
     CONCISE_WARNING, Capability, ConciseFileSink, ConciseProjection, Fixture, OutputSink,
-    RestrictAddressFamilies, run_analysis_from_fixture,
+    RestrictAddressFamilies, SERVICE_HEADER, run_analysis_from_fixture,
 };
 
 #[test]
@@ -42,8 +42,8 @@ fn empty_events_fixture_runs_analysis_successfully_with_zero_findings() {
     );
     assert_eq!(
         summary.concise.lines(),
-        &[CONCISE_WARNING],
-        "concise projection must contain only the warning line"
+        &[CONCISE_WARNING, SERVICE_HEADER],
+        "concise projection must contain the warning and [Service] header only"
     );
     assert!(
         summary.detailed.entries().is_empty(),
@@ -78,8 +78,8 @@ fn concise_file_sink_from_projection_writes_warning_for_empty_projection() {
     let content = std::fs::read_to_string(&conf_path).expect("read written file");
     assert_eq!(
         content.trim(),
-        CONCISE_WARNING,
-        "written concise file must contain only the warning"
+        format!("{CONCISE_WARNING}\n{SERVICE_HEADER}"),
+        "written concise file must contain the warning and [Service] header only"
     );
 
     let _ = std::fs::remove_dir_all(&temp_dir);

@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sysdhardener_core::{
     CONCISE_WARNING, Capability, ConciseFileSink, DetailedFileSink, Finding, JsonFileSink,
-    OutputSink, Report, RestrictAddressFamilies, aggregate_address_family_evidence,
+    OutputSink, Report, RestrictAddressFamilies, SERVICE_HEADER, aggregate_address_family_evidence,
     parse_fixture_v1, recommend_restrict_address_families,
 };
 
@@ -134,7 +134,8 @@ fn concise_file_sink_writes_warning_then_only_settings() {
         Some(CONCISE_WARNING),
         "line 0 must equal CONCISE_WARNING exactly: {lines:?}"
     );
-    let setting_lines: Vec<&str> = lines.get(1..).unwrap_or_default().to_vec();
+    assert_eq!(lines.get(1).copied(), Some(SERVICE_HEADER));
+    let setting_lines: Vec<&str> = lines.get(2..).unwrap_or_default().to_vec();
     assert_eq!(setting_lines.len(), 1, "one finding -> one setting line");
     let setting: &str = setting_lines.first().copied().expect("one setting");
     let (directive, value): (&str, &str) = setting

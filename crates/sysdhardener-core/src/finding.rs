@@ -173,7 +173,7 @@ impl Finding {
 fn collect_capability_source_ids(events: &[crate::observed_event::ObservedEvent]) -> Vec<SourceId> {
     let mut set = std::collections::BTreeSet::new();
     for event in events {
-        if crate::capability::is_capability_event(event) {
+        if crate::capability_evidence::is_capability_event(event) {
             set.insert(event.source_id().clone());
         }
     }
@@ -194,7 +194,7 @@ pub fn recommend_ambient_capabilities_finding(
     event_loss: EventLoss,
     compatibility: &crate::compatibility::CompatibilityRecord,
 ) -> Finding {
-    let recommended = crate::capability::recommend_ambient_capabilities(events);
+    let recommended = crate::capability_evidence::recommend_ambient_capabilities(events);
     Finding {
         directive: crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE,
         basis: FindingBasis::Observation {
@@ -237,9 +237,11 @@ pub fn recommend_capability_bounding_set_finding(
     event_loss: EventLoss,
     compatibility: &crate::compatibility::CompatibilityRecord,
 ) -> Finding {
-    let has_evidence = events.iter().any(crate::capability::is_capability_event);
+    let has_evidence = events
+        .iter()
+        .any(crate::capability_evidence::is_capability_event);
     let recommended = if has_evidence {
-        crate::capability::recommend_capability_bounding_set(events)
+        crate::capability_evidence::recommend_capability_bounding_set(events)
     } else {
         Vec::new()
     };

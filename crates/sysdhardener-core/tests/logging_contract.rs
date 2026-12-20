@@ -115,8 +115,8 @@ fn info_lifecycle_events_carry_stable_machine_fields() {
     assert_eq!(output.detailed.entries().len(), 1);
     assert_eq!(
         output.concise.lines().len(),
-        2,
-        "warning line + one setting line"
+        3,
+        "warning line + [Service] header + one setting line"
     );
 }
 

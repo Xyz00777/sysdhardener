@@ -21,8 +21,46 @@
 //! no process-terminate call. Every helper is `const` where
 //! possible so the boundary conversion adds no runtime cost.
 
+use std::fmt;
+
 use crate::error::Error;
 use crate::sink_outcome::SinkWriteReport;
+use crate::target_status::TargetStatus;
+
+/// Why a live observation is inconclusive and cannot be treated as a
+/// successful observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InconclusiveReason {
+    /// The target did not exit successfully (nonzero, signaled, or unknown).
+    TargetStatus(TargetStatus),
+    /// The observation captured no events.
+    EmptyObservation,
+    /// Events were dropped or a capture budget truncated the event set.
+    EventLoss,
+    /// An attach observation was interrupted before its window completed.
+    Interrupted,
+}
+
+impl fmt::Display for InconclusiveReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TargetStatus(TargetStatus::Exited { code }) => {
+                write!(f, "target_status=exited code={code}")
+            }
+            Self::TargetStatus(TargetStatus::Signaled { signal }) => {
+                write!(f, "target_status=signaled signal={signal}")
+            }
+            Self::TargetStatus(TargetStatus::Unknown) => write!(f, "target_status=unknown"),
+            Self::TargetStatus(TargetStatus::NotApplicable) => {
+                write!(f, "target_status=not_applicable")
+            }
+            Self::EmptyObservation => write!(f, "empty_observation"),
+            Self::EventLoss => write!(f, "event_loss"),
+            Self::Interrupted => write!(f, "interrupted"),
+        }
+    }
+}
 
 /// Typed application outcome.
 ///
@@ -59,6 +97,11 @@ pub enum ProcessOutcome {
     /// in the carried [`SinkWriteReport`]; the binary boundary
     /// uses the failures to drive diagnostics and exits 5.
     SinkWritePartialFailure(SinkWriteReport),
+
+    /// Outputs were written (or preserved), but the live observation was
+    /// inconclusive: crashed/nonzero/unknown target, empty capture, event
+    /// loss, or an interrupted attach.
+    Inconclusive(InconclusiveReason),
 }
 
 impl ProcessOutcome {
@@ -76,6 +119,12 @@ impl ProcessOutcome {
     pub const fn is_sink_partial_failure(&self) -> bool {
         matches!(self, Self::SinkWritePartialFailure(_))
     }
+
+    /// `true` when the live observation was inconclusive.
+    #[must_use]
+    pub const fn is_inconclusive(&self) -> bool {
+        matches!(self, Self::Inconclusive(_))
+    }
 }
 
 /// Map a typed [`ProcessOutcome`] to the numeric exit code the
@@ -92,6 +141,7 @@ impl ProcessOutcome {
 /// - 4 — analysis/processing/serialization failure
 /// - 5 — one or more selected sinks failed after every selected
 ///   sink was attempted
+/// - 6 — live observation was inconclusive
 #[must_use]
 pub const fn exit_code_to_u8(outcome: &ProcessOutcome) -> u8 {
     match outcome {
@@ -99,6 +149,7 @@ pub const fn exit_code_to_u8(outcome: &ProcessOutcome) -> u8 {
         ProcessOutcome::InvalidInput(_) => 3,
         ProcessOutcome::ProcessingFailed(_) => 4,
         ProcessOutcome::SinkWritePartialFailure(_) => 5,
+        ProcessOutcome::Inconclusive(_) => 6,
     }
 }
 

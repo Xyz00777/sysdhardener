@@ -8,13 +8,12 @@
 
 use std::fmt::Write as _;
 
-use crate::compatibility::{SupportStatus, VerificationStatus};
 use crate::fixture::{AddressFamily, CoverageQuality};
+use crate::identity::ProcessIdentity;
+use crate::identity_render::push_identity_fields;
 use crate::projection::DetailedProjection;
-use crate::recommendation::{
-    CompatibilityRisk, ContradictionCondition, EventLoss, FindingBasis, ProvisionalStatus,
-    ValidationProcedure,
-};
+use crate::recommendation::{ContradictionCondition, EventLoss, FindingBasis, ProvisionalStatus};
+use crate::sinks_render_labels::{render_compatibility_risk, render_validation_procedure};
 
 fn family_tag(family: AddressFamily) -> String {
     match family {
@@ -92,37 +91,6 @@ fn render_contradiction_conditions(conditions: &[ContradictionCondition]) -> Str
     format!("[{}]", parts.join(", "))
 }
 
-const fn render_support(support: SupportStatus) -> &'static str {
-    match support {
-        SupportStatus::Supported => "supported",
-        SupportStatus::Unknown => "unknown",
-    }
-}
-
-const fn render_verification(verification: VerificationStatus) -> &'static str {
-    match verification {
-        VerificationStatus::Verified => "verified",
-        VerificationStatus::Unverified => "unverified",
-        VerificationStatus::Unknown => "unknown",
-    }
-}
-
-const fn render_validation_procedure(procedure: ValidationProcedure) -> &'static str {
-    match procedure {
-        ValidationProcedure::ConfirmNoOutOfSetUse => "confirm_no_out_of_set_use",
-    }
-}
-
-fn render_compatibility_risk(risk: &CompatibilityRisk) -> String {
-    format!(
-        "support={} verification={} source={} unverified={}",
-        render_support(risk.support()),
-        render_verification(risk.verification()),
-        risk.source_ref().as_str(),
-        risk.unverified()
-    )
-}
-
 fn render_string_list(items: &[String]) -> String {
     if items.is_empty() {
         "[]".to_owned()
@@ -147,11 +115,19 @@ fn push_field(out: &mut String, label: &str, value: &str) {
     clippy::too_many_lines,
     reason = "exhaustive formatting of all typed finding labels"
 )]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the detailed header carries every typed report-level observation field"
+)]
 pub(crate) fn render_detailed(
     projection: &DetailedProjection,
     pids: &[i32],
     known_gaps: &[&str],
     cgroups: &[String],
+    target_identity: Option<&ProcessIdentity>,
+    expected_identity: Option<&ProcessIdentity>,
+    identity_mismatch: bool,
+    identity_warning: Option<&str>,
 ) -> Vec<u8> {
     let mut out = String::new();
     out.push_str("Detailed findings list (provisional; not a verified audit)\n");
@@ -166,6 +142,13 @@ pub(crate) fn render_detailed(
     if !cgroups.is_empty() {
         let _ = writeln!(out, "observed_cgroups: [{}]", cgroups.join(", "));
     }
+    push_identity_fields(
+        &mut out,
+        target_identity,
+        expected_identity,
+        identity_mismatch,
+        identity_warning,
+    );
     if projection.entries().is_empty() {
         out.push_str("\n(no findings)\n");
         return out.into_bytes();

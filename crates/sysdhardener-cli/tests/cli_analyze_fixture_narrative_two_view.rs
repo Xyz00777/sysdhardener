@@ -33,7 +33,7 @@ fn default_invocation<'a>(fixture: &'a OsStr, output_dir: &'a OsStr) -> Vec<&'a 
 }
 
 #[test]
-fn default_two_view_output_writes_detailed_and_withholds_incomplete_concise() {
+fn default_report_only_output_writes_detailed_and_no_config() {
     let dir = unique_tempdir("narrative-two-view");
     let outcome = run_bin(&default_invocation(
         fixture_path("degraded.json").as_os_str(),
@@ -60,24 +60,11 @@ fn default_two_view_output_writes_detailed_and_withholds_incomplete_concise() {
         "stderr must explain the refusal, got: {}",
         outcome.stderr
     );
-
-    let concise = std::fs::read_to_string(dir.path().join("hardening.conf"))
-        .expect("hardening.conf readable");
-    let mut lines = concise.lines();
-    let warning = lines.next().expect("concise view must have a warning line");
-    assert_eq!(
-        lines.next(),
-        None,
-        "incomplete evidence must leave only the warning, got: {concise}"
-    );
     assert!(
-        warning.starts_with("# WARNING:"),
-        "concise line 1 is the warning line, got: {concise}"
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
     );
-    assert_eq!(
-        dir_entries(dir.path()),
-        vec!["findings.txt", "hardening.conf"]
-    );
+    assert_eq!(dir_entries(dir.path()), vec!["findings.txt"]);
 }
 
 #[test]
@@ -213,7 +200,7 @@ fn same_invocation_twice_in_distinct_temp_roots_is_byte_identical() {
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
 
-    for artifact in ["findings.txt", "hardening.conf", "report.json"] {
+    for artifact in ["findings.txt", "report.json"] {
         let bytes_a = std::fs::read(dir_a.path().join(artifact)).expect("first artifact readable");
         let bytes_b = std::fs::read(dir_b.path().join(artifact)).expect("second artifact readable");
         assert_eq!(

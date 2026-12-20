@@ -36,6 +36,7 @@ use crate::atomic_write::write_bytes;
 use crate::concise_render::render_concise;
 use crate::error::Error;
 use crate::finding::Finding;
+use crate::identity::ProcessIdentity;
 use crate::ports::OutputSink;
 use crate::report::{Report, serialize_report_v2};
 use crate::sinks_render::render_detailed;
@@ -56,7 +57,7 @@ impl DetailedFileSink {
     #[must_use]
     pub fn new(path: &std::path::Path, findings: &[Finding]) -> Self {
         let projection = crate::projection::project_detailed(findings);
-        let bytes = render_detailed(&projection, &[], &[], &[]);
+        let bytes = render_detailed(&projection, &[], &[], &[], None, None, false, None);
         Self {
             path: path.to_path_buf(),
             bytes,
@@ -75,8 +76,40 @@ impl DetailedFileSink {
         known_gaps: &[&str],
         cgroups: &[String],
     ) -> Self {
+        Self::new_with_observation(
+            path, findings, pids, known_gaps, cgroups, None, None, false, None,
+        )
+    }
+
+    /// Build a detailed sink with the full observation header, including
+    /// the observed/expected process identity and any mismatch warning.
+    #[must_use]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the detailed observation header mirrors the report-level metadata"
+    )]
+    pub fn new_with_observation(
+        path: &std::path::Path,
+        findings: &[Finding],
+        pids: &[i32],
+        known_gaps: &[&str],
+        cgroups: &[String],
+        target_identity: Option<&ProcessIdentity>,
+        expected_identity: Option<&ProcessIdentity>,
+        identity_mismatch: bool,
+        identity_warning: Option<&str>,
+    ) -> Self {
         let projection = crate::projection::project_detailed(findings);
-        let bytes = render_detailed(&projection, pids, known_gaps, cgroups);
+        let bytes = render_detailed(
+            &projection,
+            pids,
+            known_gaps,
+            cgroups,
+            target_identity,
+            expected_identity,
+            identity_mismatch,
+            identity_warning,
+        );
         Self {
             path: path.to_path_buf(),
             bytes,

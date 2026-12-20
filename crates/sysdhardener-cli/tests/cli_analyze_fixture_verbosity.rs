@@ -72,7 +72,7 @@ fn verbose_trace_caps_raw_events_and_does_not_change_output() {
         "raw-events.log should report raw event truncation at cap, got: {raw_events}"
     );
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(!dir.path().join("hardening.conf").exists());
     assert!(json_path.is_file());
 
     // Report bytes must match the non-trace run byte-for-byte
@@ -163,7 +163,7 @@ fn verbose_debug_round_trip_does_not_panic() {
         .expect("run");
     assert!(output.status.success());
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(!dir.path().join("hardening.conf").exists());
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn unknown_verbose_level_falls_back_with_observable_warning() {
         "stderr must name the unknown level, got: {stderr}"
     );
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(!dir.path().join("hardening.conf").exists());
 }
 
 #[test]
@@ -233,9 +233,9 @@ fn bare_verbose_and_default_verbose_match_default_run() {
         .env_remove("RUST_LOG")
         .assert()
         .success();
-    let a = std::fs::read(dir.path().join("hardening.conf")).expect("bare readable");
-    let b = std::fs::read(dir2.path().join("hardening.conf")).expect("default readable");
-    let c = std::fs::read(dir3.path().join("hardening.conf")).expect("plain readable");
+    let a = std::fs::read(dir.path().join("findings.txt")).expect("bare readable");
+    let b = std::fs::read(dir2.path().join("findings.txt")).expect("default readable");
+    let c = std::fs::read(dir3.path().join("findings.txt")).expect("plain readable");
     assert_eq!(a, b, "bare --verbose must equal --verbose default");
     assert_eq!(b, c, "--verbose default must equal no --verbose flag");
 }

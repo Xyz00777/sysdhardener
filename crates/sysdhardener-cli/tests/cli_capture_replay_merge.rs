@@ -48,9 +48,11 @@ fn observe_capture(dir: &std::path::Path, capture: &std::path::Path, max_events:
     }
     command.arg(target_binary());
     let output = command.output().expect("observe runs");
-    assert!(
-        output.status.success(),
-        "capture observe must exit 0, stderr: {}",
+    let expected = if max_events.is_some() { 6 } else { 0 };
+    assert_eq!(
+        output.status.code(),
+        Some(expected),
+        "capture observe must exit {expected}, stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(

@@ -65,6 +65,10 @@ The JSON report is output-only and is written with `--json`. This build emits
 | `host_systemd_version` | integer or null | no | Detected host major version, if available. |
 | `known_gaps` | array of strings | yes | Undelivered or otherwise known observation gaps. |
 | `observed_cgroups` | array of strings | yes | Sorted, deduplicated observed cgroups. |
+| `target_identity` | object or null | no | Actual observed effective UID/GID and supplementary groups. |
+| `expected_identity` | object or null | no | Requested service identity, when supplied. |
+| `identity_mismatch` | boolean | yes | Whether the observed identity differs from the expected context or an unspecified root observation was flagged. |
+| `identity_warning` | string or null | no | Stable warning text when the identity is mismatched or risky. |
 
 ### Finding
 
@@ -90,6 +94,14 @@ The JSON report is output-only and is written with `--json`. This build emits
 | `aggregate_keys` | array of strings | yes | Evidence aggregate keys. |
 
 ### Nested report objects
+
+Process identity (when present):
+
+| Field (wire) | Type | Required | Description |
+| --- | --- | --- | --- |
+| `uid` | integer | yes | Effective user ID. |
+| `gid` | integer | yes | Effective group ID. |
+| `groups` | array of integers | yes | Sorted, deduplicated supplementary group IDs. |
 
 | Field (wire) | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -169,4 +181,6 @@ The first line is exactly:
 # WARNING: settings below are provisional and unverified; validate before use.
 ```
 
-Each later line is one `RestrictAddressFamilies=` setting. There are no per-setting comments, trace IDs, or companion warning files. Unsupported family combinations fail loudly instead of being silently rewritten.
+The second line is exactly `[Service]`. Each later line is one setting (`RestrictAddressFamilies=`, `CapabilityBoundingSet=`, etc.). There are no per-setting comments, trace IDs, or companion warning files. Unsupported family combinations fail loudly instead of being silently rewritten.
+
+`hardening.conf` is report-only by default: it is written only when the caller passes `--emit-config` and the central evidence gate marks the run actionable. When `--emit-config` is requested with insufficient evidence, the file is refused with a diagnostic and is not created. Live runs that are inconclusive (nonzero/signaled/unknown target, empty capture, event loss, or interrupted attach) exit with code `6` while preserving the detailed and JSON reports.

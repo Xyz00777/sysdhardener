@@ -49,6 +49,9 @@ pub fn render_outcome(outcome: &ProcessOutcome) -> Vec<StderrLine> {
             vec![StderrLine(format!("error: processing failed: {error}"))]
         }
         ProcessOutcome::SinkWritePartialFailure(report) => render_sink_report(report),
+        ProcessOutcome::Inconclusive(reason) => {
+            vec![StderrLine(format!("error: inconclusive: {reason}"))]
+        }
         // `ProcessOutcome` is `#[non_exhaustive]`; a future
         // variant added by the library must be rendered as
         // a generic processing-failure line so the user still

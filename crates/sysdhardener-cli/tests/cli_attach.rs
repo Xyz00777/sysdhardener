@@ -74,7 +74,8 @@ fn attach_reports_partial_process_tree_and_withholds_settings() {
         entry.get("domain").and_then(serde_json::Value::as_str) == Some("process_tree")
             && entry.get("state").and_then(serde_json::Value::as_str) == Some("partial")
     }));
-    let conf = std::fs::read_to_string(dir.path().join("hardening.conf"))
-        .expect("hardening.conf readable");
-    assert!(!conf.contains("RestrictAddressFamilies="));
+    assert!(
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
+    );
 }

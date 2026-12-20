@@ -28,12 +28,10 @@
 )]
 
 use std::path::Path;
-use std::process::{Command, ExitCode};
-use std::time::Duration;
+use std::process::ExitCode;
 
 use sysdhardener_core::AnalysisInput;
 use sysdhardener_core::CapabilityProbe;
-use sysdhardener_core::CaptureLimits;
 use sysdhardener_core::CompatibilityRecord;
 use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::Fixture;
@@ -47,11 +45,8 @@ use sysdhardener_core::attempt_all_sinks;
 use sysdhardener_core::exit_code_to_u8;
 use sysdhardener_core::run_analysis_from_fixture_with_context;
 use sysdhardener_core::usage_exit_code;
-use sysdhardener_observer::observe_pid_with_limits;
 
 use crate::cli::AnalyzeFixtureArgs;
-use crate::cli::AttachArgs;
-use crate::cli::ObserveArgs;
 use crate::outcome_map::render_outcome;
 use crate::sinks_select::SinkSelection;
 
@@ -89,126 +84,7 @@ pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
         }
     };
 
-    crate::finalize::finalize_summary(&summary, &SinkSelection::from_analyze(args), None)
-}
-
-/// Run one `observe` invocation: spawn the given command under the
-/// ptrace observer, capture its address-family syscalls, run them
-/// through the analysis engine, and write the selected sinks.
-pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
-    // clap enforces `required = true, num_args = 1..`, so the first
-    // element always exists; the guard keeps the lint clean.
-    let Some((program, rest)) = args.command.split_first() else {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-            context: "observe requires a COMMAND argument".to_owned(),
-        });
-    };
-    let mut command = Command::new(program);
-    command.args(rest);
-
-    let limits = CaptureLimits::from_millis(args.max_events, args.max_bytes, args.duration_ms);
-    let observation = match sysdhardener_observer::observe_command_with_limits(&mut command, limits)
-    {
-        Ok(observation) => observation,
-        Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("observer failed: {error}"),
-            });
-        }
-    };
-    crate::target_status::report(observation.target_status());
-    let target_status = crate::target_status::report_target(observation.target_status());
-    let stats = observation.stats();
-    let events = observation.into_events();
-    tracing::info!(
-        target: "sysdhardener.cli",
-        captured_events = events.len(),
-        dropped_events = stats.dropped_events(),
-        capture_limit = ?stats.limit_hit(),
-        "live observation complete"
-    );
-    let fixture = crate::live_capture::ptrace_fixture(
-        crate::live_capture::window_id(args.capture_fixture.as_deref(), "live-observer"),
-        events,
-        stats,
-        false,
-    );
-    let context = if matches!(target_status, sysdhardener_core::TargetStatus::Unknown) {
-        EvidenceContext::live_observed_incomplete()
-    } else {
-        EvidenceContext::live_observed()
-    }
-    .with_target_outcome(target_status);
-    let summary = match crate::live_capture::analyze(
-        &fixture,
-        args.max_trace_events,
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
-        context,
-    ) {
-        Ok(summary) => summary,
-        Err(error) => return classify_analysis_error(error),
-    };
-
-    crate::finalize::finalize_summary(
-        &summary,
-        &SinkSelection::from_observe(args),
-        args.capture_fixture.as_deref().map(|path| (path, &fixture)),
-    )
-}
-
-/// Run one `attach` invocation: attach to an already-running process,
-/// capture its whole tree's syscalls, run them through the engine,
-/// and write the selected sinks. This is the independent-observer
-/// interposition — the target is not spawned by this tool.
-pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
-    let Ok(pid) = i32::try_from(args.pid) else {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-            context: "pid does not fit in pid_t".to_owned(),
-        });
-    };
-
-    let duration = args.duration_ms.map(Duration::from_millis);
-    let limits = CaptureLimits::new(args.max_events, args.max_bytes, duration);
-    let observation = match observe_pid_with_limits(pid, limits) {
-        Ok(observation) => observation,
-        Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("attach failed: {error}"),
-            });
-        }
-    };
-    let stats = observation.stats();
-    let events = observation.into_events();
-    tracing::info!(
-        target: "sysdhardener.cli",
-        attached_pid = pid,
-        captured_events = events.len(),
-        dropped_events = stats.dropped_events(),
-        capture_limit = ?stats.limit_hit(),
-        "independent observation complete"
-    );
-
-    let fixture = crate::live_capture::ptrace_fixture(
-        crate::live_capture::window_id(args.capture_fixture.as_deref(), "attach-observer"),
-        events,
-        stats,
-        true,
-    );
-    let summary = match crate::live_capture::analyze(
-        &fixture,
-        args.max_trace_events,
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
-        EvidenceContext::attach_observed(),
-    ) {
-        Ok(summary) => summary,
-        Err(error) => return classify_analysis_error(error),
-    };
-
-    crate::finalize::finalize_summary(
-        &summary,
-        &SinkSelection::from_attach(args),
-        args.capture_fixture.as_deref().map(|path| (path, &fixture)),
-    )
+    crate::finalize::finalize_summary(&summary, &SinkSelection::from_analyze(args), None, None)
 }
 
 /// Run the shared analysis and compatibility-warning path for live evidence.

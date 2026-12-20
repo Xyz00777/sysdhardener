@@ -33,6 +33,7 @@ use crate::error::Error;
 use crate::evidence::{ActionableOutput, EvidenceContext};
 use crate::finding::Finding;
 use crate::fixture::Fixture;
+use crate::identity::ProcessIdentity;
 use crate::logging::RawEventLog;
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
@@ -101,6 +102,14 @@ pub struct OutputSummary {
     /// The cgroup paths of the processes that produced the observed
     /// events, sorted and deduplicated. Empty for fixture input.
     pub observed_cgroups: Vec<String>,
+    /// Actual observed process identity, when available.
+    pub target_identity: Option<ProcessIdentity>,
+    /// Requested/expected service identity, when supplied.
+    pub expected_identity: Option<ProcessIdentity>,
+    /// Whether the observed identity differs from the expected context.
+    pub identity_mismatch: bool,
+    /// Stable identity warning, when present.
+    pub identity_warning: Option<&'static str>,
 }
 
 /// Run the deterministic analysis pipeline over one fixture envelope.
@@ -170,7 +179,9 @@ pub fn run_analysis_from_fixture(
 /// recommend, project, or serialize).
 #[allow(
     clippy::too_many_arguments,
-    reason = "the public analysis seam keeps fixture, visibility, compatibility, host, gaps, and context explicit"
+    clippy::too_many_lines,
+    clippy::needless_pass_by_value,
+    reason = "the public analysis seam keeps fixture, visibility, compatibility, host, gaps, and owned context explicit"
 )]
 pub fn run_analysis_from_fixture_with_context(
     fixture: &Fixture,
@@ -208,10 +219,14 @@ pub fn run_analysis_from_fixture_with_context(
     let mut ambient_finding = ambient_finding;
     gate(&mut ambient_finding);
     let mut findings: Vec<Finding> = Vec::new();
-    if bundle
-        .entries()
-        .any(|e| crate::recommendation::KNOWN_FAMILIES.contains(&e.family()))
-    {
+    let unknown_address_family = crate::analysis_evidence::has_unknown_address_family(fixture);
+    let has_address_evidence = fixture.events().iter().any(|event| {
+        !matches!(
+            event.address_family(),
+            crate::fixture::AddressFamily::Other("capability" | "fs")
+        )
+    });
+    if has_address_evidence {
         findings.push(finding.clone());
     }
     if !capability_events.is_empty() {
@@ -236,7 +251,7 @@ pub fn run_analysis_from_fixture_with_context(
         &finding,
         !capability_events.is_empty(),
         !fs_agg.events().is_empty(),
-        context,
+        &context,
     );
     apply_actionability(
         &actionability,
@@ -246,7 +261,7 @@ pub fn run_analysis_from_fixture_with_context(
         &mut findings,
     );
     warn_if_withheld(&actionability);
-    let (detailed, mut concise) = project_outputs(&findings)?;
+    let (detailed, mut concise) = project_outputs(&findings, unknown_address_family)?;
     if !actionability.is_actionable() {
         concise = ConciseProjection::empty();
     }
@@ -262,7 +277,7 @@ pub fn run_analysis_from_fixture_with_context(
         host,
         known_gaps,
         &observed_cgroups,
-        context,
+        &context,
         &actionability,
         event_loss,
     )?;
@@ -278,6 +293,10 @@ pub fn run_analysis_from_fixture_with_context(
         observed_pids,
         known_gaps: known_gaps.to_vec(),
         observed_cgroups,
+        target_identity: context.target_identity().cloned(),
+        expected_identity: context.expected_identity().cloned(),
+        identity_mismatch: context.identity_mismatch(),
+        identity_warning: context.identity_warning(),
     })
 }
 
@@ -285,7 +304,7 @@ fn capability_events(fixture: &Fixture) -> Vec<ObservedEvent> {
     fixture
         .events()
         .iter()
-        .filter(|event| crate::capability::is_capability_event(event))
+        .filter(|event| crate::capability_evidence::is_capability_event(event))
         .cloned()
         .collect()
 }

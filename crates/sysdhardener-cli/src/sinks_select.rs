@@ -35,7 +35,7 @@ pub const DETAILED_FILENAME: &str = "findings.txt";
 pub const CONCISE_FILENAME: &str = "hardening.conf";
 
 /// The single message printed when the caller selected no file sink.
-pub const USAGE_NO_SINK: &str = "at least one file sink must be selected: omit --no-detailed, omit --no-concise, or supply --json <PATH>";
+pub const USAGE_NO_SINK: &str = "at least one file sink must be selected: omit --no-detailed, pass --emit-config, or supply --json <PATH>";
 
 /// Printed when `--json <PATH>` equals the selected detailed sink destination.
 pub const USAGE_JSON_COLLIDES_WITH_DETAILED: &str = "--json <PATH> collides with the detailed output path (<output-dir>/findings.txt); choose a different --json path or pass --no-detailed";
@@ -65,6 +65,10 @@ pub type BuiltSinks = Vec<Box<dyn OutputSink>>;
 /// `observe`: which default sinks are dropped, where the JSON
 /// sink (if any) writes, and whether the detailed view carries
 /// pid attribution.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "sink selection mirrors independent CLI switches"
+)]
 pub struct SinkSelection<'a> {
     /// The output directory for the default file sinks.
     pub output_dir: &'a std::path::Path,
@@ -72,6 +76,8 @@ pub struct SinkSelection<'a> {
     pub no_detailed: bool,
     /// Whether the concise sink is deselected.
     pub no_concise: bool,
+    /// Whether the caller explicitly asked for actionable config output.
+    pub emit_config: bool,
     /// Optional JSON sink destination.
     pub json: Option<&'a std::path::Path>,
     /// Whether the detailed file lists the observed pids
@@ -87,6 +93,7 @@ impl<'a> SinkSelection<'a> {
             output_dir: &args.output_dir,
             no_detailed: args.no_detailed,
             no_concise: args.no_concise,
+            emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: false,
         }
@@ -99,6 +106,7 @@ impl<'a> SinkSelection<'a> {
             output_dir: &args.output_dir,
             no_detailed: args.no_detailed,
             no_concise: args.no_concise,
+            emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: args.show_pids,
         }
@@ -111,6 +119,7 @@ impl<'a> SinkSelection<'a> {
             output_dir: &args.output_dir,
             no_detailed: args.no_detailed,
             no_concise: args.no_concise,
+            emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: args.show_pids,
         }
@@ -124,9 +133,16 @@ impl<'a> SinkSelection<'a> {
             output_dir: &args.output_dir,
             no_detailed: args.no_detailed,
             no_concise: args.no_concise,
+            emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: args.show_pids,
         }
+    }
+
+    /// Whether the concise drop-in sink is selected: explicit opt-in only.
+    #[must_use]
+    pub const fn concise_requested(&self) -> bool {
+        self.emit_config && !self.no_concise
     }
 }
 
@@ -140,7 +156,11 @@ impl<'a> SinkSelection<'a> {
 /// stable caller order); when a sink is not selected by
 /// the CLI it is omitted.
 #[must_use]
-pub fn build_sinks(selection: &SinkSelection<'_>, summary: &OutputSummary) -> BuiltSinks {
+pub fn build_sinks(
+    selection: &SinkSelection<'_>,
+    summary: &OutputSummary,
+    allow_config: bool,
+) -> BuiltSinks {
     let mut sinks: Vec<Box<dyn OutputSink>> = Vec::new();
     let findings_slice: &[sysdhardener_core::Finding] = &summary.findings;
 
@@ -151,17 +171,21 @@ pub fn build_sinks(selection: &SinkSelection<'_>, summary: &OutputSummary) -> Bu
         } else {
             &[]
         };
-        let sink = DetailedFileSink::new_with_pids(
+        let sink = DetailedFileSink::new_with_observation(
             &path,
             findings_slice,
             pids,
             &summary.known_gaps,
             &summary.observed_cgroups,
+            summary.target_identity.as_ref(),
+            summary.expected_identity.as_ref(),
+            summary.identity_mismatch,
+            summary.identity_warning,
         );
         sinks.push(Box::new(sink));
     }
 
-    if !selection.no_concise {
+    if selection.concise_requested() && allow_config && summary.actionability.is_actionable() {
         let path = selection.output_dir.join(CONCISE_FILENAME);
         let sink = ConciseFileSink::from_projection(&path, &summary.concise);
         sinks.push(Box::new(sink));
@@ -186,18 +210,20 @@ pub fn build_sinks(selection: &SinkSelection<'_>, summary: &OutputSummary) -> Bu
 pub(crate) fn validate_sink_selection(
     no_detailed: bool,
     no_concise: bool,
+    emit_config: bool,
     json: Option<&std::path::Path>,
     capture_fixture: Option<&std::path::Path>,
     output_dir: &std::path::Path,
 ) -> Result<(), String> {
-    if no_detailed && no_concise && json.is_none() && capture_fixture.is_none() {
+    let concise_selected = emit_config && !no_concise;
+    if no_detailed && !concise_selected && json.is_none() && capture_fixture.is_none() {
         return Err(USAGE_NO_SINK.to_owned());
     }
     if let Some(json) = json {
         if !no_detailed && lexical_equal(json, &output_dir.join(DETAILED_FILENAME)) {
             return Err(USAGE_JSON_COLLIDES_WITH_DETAILED.to_owned());
         }
-        if !no_concise && lexical_equal(json, &output_dir.join(CONCISE_FILENAME)) {
+        if concise_selected && lexical_equal(json, &output_dir.join(CONCISE_FILENAME)) {
             return Err(USAGE_JSON_COLLIDES_WITH_CONCISE.to_owned());
         }
     }
@@ -205,7 +231,7 @@ pub(crate) fn validate_sink_selection(
         if !no_detailed && lexical_equal(capture, &output_dir.join(DETAILED_FILENAME)) {
             return Err(USAGE_CAPTURE_COLLIDES_WITH_DETAILED.to_owned());
         }
-        if !no_concise && lexical_equal(capture, &output_dir.join(CONCISE_FILENAME)) {
+        if concise_selected && lexical_equal(capture, &output_dir.join(CONCISE_FILENAME)) {
             return Err(USAGE_CAPTURE_COLLIDES_WITH_CONCISE.to_owned());
         }
         if json.is_some_and(|json| lexical_equal(capture, json)) {

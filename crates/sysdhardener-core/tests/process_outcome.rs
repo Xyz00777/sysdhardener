@@ -31,7 +31,8 @@
 use std::path::PathBuf;
 
 use sysdhardener_core::{
-    Error, ProcessOutcome, SinkWriteFailure, SinkWriteReport, exit_code_to_u8, usage_exit_code,
+    Error, InconclusiveReason, ProcessOutcome, SinkWriteFailure, SinkWriteReport, TargetStatus,
+    exit_code_to_u8, usage_exit_code,
 };
 
 fn sample_sink_failure(sink: &'static str, path: &str) -> Error {
@@ -99,6 +100,25 @@ fn sink_write_partial_failure_outcome_carries_typed_report_and_maps_to_five() {
 }
 
 #[test]
+fn inconclusive_outcome_maps_to_exit_six() {
+    let outcome =
+        ProcessOutcome::Inconclusive(InconclusiveReason::TargetStatus(TargetStatus::Signaled {
+            signal: libc::SIGSEGV,
+        }));
+    assert_eq!(exit_code_to_u8(&outcome), 6);
+    assert!(outcome.is_inconclusive());
+    for reason in [
+        InconclusiveReason::EmptyObservation,
+        InconclusiveReason::EventLoss,
+        InconclusiveReason::Interrupted,
+        InconclusiveReason::TargetStatus(TargetStatus::Exited { code: 23 }),
+        InconclusiveReason::TargetStatus(TargetStatus::Unknown),
+    ] {
+        assert_eq!(exit_code_to_u8(&ProcessOutcome::Inconclusive(reason)), 6);
+    }
+}
+
+#[test]
 fn usage_exit_code_is_two() {
     assert_eq!(usage_exit_code(), 2);
 }
@@ -130,6 +150,11 @@ fn all_outcome_variants_match_the_table() {
             ),
             5,
             "SinkWritePartialFailure",
+        ),
+        (
+            ProcessOutcome::Inconclusive(InconclusiveReason::EmptyObservation),
+            6,
+            "Inconclusive",
         ),
     ];
     for (outcome, expected_code, label) in cases {

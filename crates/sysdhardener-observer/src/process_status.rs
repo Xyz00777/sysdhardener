@@ -26,18 +26,22 @@ impl TargetStatus {
     }
 }
 
-/// Events and the status of the directly spawned target process.
+/// Events, target status, and coverage accounting for one observation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservationResult {
     events: Vec<sysdhardener_core::ObservedEvent>,
     target_status: TargetStatus,
     stats: sysdhardener_core::CaptureStats,
+    process_tree: sysdhardener_core::CoverageState,
+    interrupted: bool,
+    identity: Option<sysdhardener_core::ProcessIdentity>,
 }
 
 pub(super) struct TraceCapture {
     pub(super) events: Vec<sysdhardener_core::ObservedEvent>,
     pub(super) main_status: TargetStatus,
     pub(super) stats: sysdhardener_core::CaptureStats,
+    pub(super) interrupted: bool,
 }
 
 impl ObservationResult {
@@ -45,12 +49,36 @@ impl ObservationResult {
         events: Vec<sysdhardener_core::ObservedEvent>,
         target_status: TargetStatus,
         stats: sysdhardener_core::CaptureStats,
+        process_tree: sysdhardener_core::CoverageState,
+        interrupted: bool,
+        identity: Option<sysdhardener_core::ProcessIdentity>,
     ) -> Self {
         Self {
             events,
             target_status,
             stats,
+            process_tree,
+            interrupted,
+            identity,
         }
+    }
+
+    /// How completely the observed process tree was covered.
+    #[must_use]
+    pub const fn process_tree(&self) -> sysdhardener_core::CoverageState {
+        self.process_tree
+    }
+
+    /// Whether an attach observation was interrupted before its window ended.
+    #[must_use]
+    pub const fn interrupted(&self) -> bool {
+        self.interrupted
+    }
+
+    /// Actual observed process identity, when known.
+    #[must_use]
+    pub const fn identity(&self) -> Option<&sysdhardener_core::ProcessIdentity> {
+        self.identity.as_ref()
     }
 
     /// Captured address-family syscall events from the process tree.

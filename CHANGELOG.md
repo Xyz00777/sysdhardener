@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+- Add fail-closed address-family evidence handling: unknown families are preserved in observed evidence but withhold actionable output, and the cgroup/eBPF mode cannot emit an incomplete allowlist; undecodable eBPF frames count as dropped events.
+- Add existing process-tree attach discovery (dedicated service cgroup membership with `/proc` fallback), partial-coverage reporting, and full `PTRACE_INTERRUPT`/seize failure cleanup with bounded waits.
+- Add exit code `6` and inconclusive classification for nonzero/signaled/unknown targets, empty captures, event loss, and interrupted attach; detailed and JSON reports are preserved.
+- Make output report-only by default: `hardening.conf` requires `--emit-config` and is only written for actionable, conclusive runs; insufficient evidence refuses the file with diagnostics.
+- Record target execution identity (effective UID/GID and supplementary groups) in reports, add `--target-uid`/`--target-gid`/`--target-groups` context selection, and warn on identity mismatches or unspecified root observation.
+- Separate capability evidence into possible, observed, and substantiated classes; exclude unobservable audit capabilities and ambiguous observations from recommendations; limit raw/packet socket ambient grants to `CAP_NET_RAW`.
+- Emit a valid systemd drop-in with a single `[Service]` section header and validate generated output with `systemd-analyze verify`.
+- Publish the directive-coverage matrix in `README.md` and `docs/directive-coverage.md`, with documentation consistency tests.
+
 ## [0.5.0]
 
 - Add fixture v2 live capture, deterministic replay, and multi-window merging with event provenance and loss accounting.

@@ -81,7 +81,8 @@ pub enum Commands {
     /// Merge multiple v2 capture fixtures into one replayable window.
     MergeFixtures(MergeFixturesArgs),
 }
-pub use crate::cli_observe::{AttachArgs, ObserveArgs};
+pub use crate::cli_attach::AttachArgs;
+pub use crate::cli_observe::ObserveArgs;
 
 /// The argument set for `sysdhardener merge-fixtures`.
 #[derive(Debug, clap::Args)]
@@ -143,6 +144,15 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub json: Option<PathBuf>,
 
+    /// Emit the actionable systemd drop-in `hardening.conf`. Report-only
+    /// is the default; incomplete evidence still refuses the file.
+    #[arg(
+        long = "emit-config",
+        help = "Write actionable hardening.conf (report-only is the default).",
+        default_value_t = false
+    )]
+    pub emit_config: bool,
+
     /// Drop the default detailed (`<DIR>/findings.txt`) sink.
     #[arg(
         long = "no-detailed",
@@ -151,7 +161,7 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub no_detailed: bool,
 
-    /// Drop the default concise (`<DIR>/hardening.conf`) sink.
+    /// Suppress the concise sink even when `--emit-config` is set.
     #[arg(
         long = "no-concise",
         help = "Do not write the concise hardening.conf file.",
@@ -211,6 +221,7 @@ impl AnalyzeFixtureArgs {
         validate_sink_selection(
             self.no_detailed,
             self.no_concise,
+            self.emit_config,
             self.json.as_deref(),
             None,
             &self.output_dir,

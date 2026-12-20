@@ -29,6 +29,10 @@ use crate::tracing_init::Verbosity;
 /// systemd host, e.g. `/sys/fs/cgroup/system.slice/foo.service`); the
 /// loader attaches the cgroup sockaddr programs to that cgroup.
 #[derive(Debug, clap::Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "clap flag DTO carries independent boolean switches"
+)]
 pub struct BpfObserveArgs {
     /// Path to the compiled eBPF object (see `scripts/build-ebpf.sh`).
     #[arg(
@@ -99,6 +103,15 @@ pub struct BpfObserveArgs {
     )]
     pub capture_fixture: Option<PathBuf>,
 
+    /// Emit the actionable systemd drop-in `hardening.conf`. Report-only
+    /// is the default; incomplete evidence still refuses the file.
+    #[arg(
+        long = "emit-config",
+        help = "Write actionable hardening.conf (report-only is the default).",
+        default_value_t = false
+    )]
+    pub emit_config: bool,
+
     /// Drop the default detailed sink.
     #[arg(
         long = "no-detailed",
@@ -158,6 +171,7 @@ impl BpfObserveArgs {
         crate::sinks_select::validate_sink_selection(
             self.no_detailed,
             self.no_concise,
+            self.emit_config,
             self.json.as_deref(),
             self.capture_fixture.as_deref(),
             &self.output_dir,
@@ -239,6 +253,11 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     let stats = captured.stats;
     let dropped_events = batch.dropped_events.saturating_add(stats.dropped_events());
     let truncated = batch.limit_hit.is_some() || stats.limit_hit().is_some();
+    let inconclusive = crate::live_outcome::classify_cgroup(
+        captured.events.is_empty(),
+        dropped_events,
+        batch.limit_hit.or_else(|| stats.limit_hit()),
+    );
     tracing::info!(
         target: "sysdhardener.cli",
         captured_events = captured.events.len(),
@@ -272,5 +291,6 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         &summary,
         &SinkSelection::from_bpf(args),
         args.capture_fixture.as_deref().map(|path| (path, &fixture)),
+        inconclusive,
     )
 }

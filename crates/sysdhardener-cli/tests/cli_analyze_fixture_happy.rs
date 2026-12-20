@@ -80,21 +80,22 @@ fn version_exits_zero_prints_semver() {
 }
 
 #[test]
-fn default_invocation_writes_findings_and_withholds_incomplete_config() {
+fn default_invocation_writes_findings_and_no_config() {
     let dir = unique_tempdir("default");
-    Command::new(binary_path())
+    let output = Command::new(binary_path())
         .arg("analyze-fixture")
         .arg(fixture_path("degraded.json"))
         .arg("--output-dir")
         .arg(dir.path())
-        .assert()
-        .success();
+        .output()
+        .expect("run");
+    assert!(output.status.success());
     let findings = dir.path().join("findings.txt");
     let hardening = dir.path().join("hardening.conf");
     assert!(findings.is_file(), "findings.txt must exist: {findings:?}");
     assert!(
-        hardening.is_file(),
-        "hardening.conf must exist: {hardening:?}"
+        !hardening.exists(),
+        "report-only is the default; hardening.conf must not exist: {hardening:?}"
     );
     let findings_text = std::fs::read_to_string(&findings).expect("findings.txt readable");
     assert!(
@@ -105,14 +106,10 @@ fn default_invocation_writes_findings_and_withholds_incomplete_config() {
         findings_text.contains("evidence_sufficient: false"),
         "findings.txt must record the withheld sufficiency, got: {findings_text}"
     );
-    let conf_text = std::fs::read_to_string(&hardening).expect("hardening.conf readable");
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        conf_text.contains("# WARNING:"),
-        "hardening.conf must open with the concise warning, got: {conf_text}"
-    );
-    assert!(
-        !conf_text.contains("RestrictAddressFamilies="),
-        "incomplete evidence must withhold actionable settings, got: {conf_text}"
+        stderr.contains("actionable configuration withheld"),
+        "stderr must explain the refusal, got: {stderr}"
     );
 }
 
@@ -132,8 +129,8 @@ fn missing_output_dir_is_created_automatically() {
         "output dir must be created and findings written: {nested:?}"
     );
     assert!(
-        nested.join("hardening.conf").is_file(),
-        "output dir must be created and hardening.conf written"
+        !nested.join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
     );
 }
 
@@ -171,11 +168,11 @@ fn json_opt_in_writes_report_envelope_v2_with_schema_version() {
     let directive = first.get("directive").and_then(serde_json::Value::as_str);
     assert_eq!(directive, Some("RestrictAddressFamilies"));
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(!dir.path().join("hardening.conf").exists());
 }
 
 #[test]
-fn no_detailed_writes_only_hardening_conf() {
+fn no_detailed_without_emit_config_selects_no_sink_and_exits_two() {
     let dir = unique_tempdir("no-detailed");
     Command::new(binary_path())
         .arg("analyze-fixture")
@@ -184,15 +181,10 @@ fn no_detailed_writes_only_hardening_conf() {
         .arg(dir.path())
         .arg("--no-detailed")
         .assert()
-        .success();
-    assert!(
-        !dir.path().join("findings.txt").exists(),
-        "findings.txt must NOT exist when --no-detailed is set"
-    );
-    assert!(
-        dir.path().join("hardening.conf").is_file(),
-        "hardening.conf must still exist"
-    );
+        .failure()
+        .code(2);
+    assert!(!dir.path().join("findings.txt").exists());
+    assert!(!dir.path().join("hardening.conf").exists());
 }
 
 #[test]
@@ -251,19 +243,13 @@ fn analyze_fixture_with_empty_events_succeeds_with_no_findings() {
     let findings = dir.path().join("findings.txt");
     let hardening = dir.path().join("hardening.conf");
     assert!(findings.is_file());
-    assert!(hardening.is_file());
+    assert!(
+        !hardening.exists(),
+        "report-only default must not write hardening.conf"
+    );
     let findings_text = std::fs::read_to_string(&findings).expect("read findings");
     assert!(
         findings_text.contains("(no findings)"),
         "findings.txt must report (no findings), got: {findings_text}"
-    );
-    let conf_text = std::fs::read_to_string(&hardening).expect("read hardening");
-    assert!(
-        conf_text.contains("# WARNING:"),
-        "hardening.conf must contain warning line, got: {conf_text}"
-    );
-    assert!(
-        !conf_text.contains("RestrictAddressFamilies="),
-        "hardening.conf must not recommend RestrictAddressFamilies for empty events"
     );
 }

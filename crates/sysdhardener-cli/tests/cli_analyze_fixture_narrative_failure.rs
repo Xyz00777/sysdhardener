@@ -47,12 +47,11 @@ fn invalid_schema_exits_three_with_empty_output_dir() {
 }
 
 #[test]
-fn two_simultaneous_sink_failures_preserve_the_remaining_success() {
+fn sink_failure_preserves_the_remaining_success() {
     let dir = unique_tempdir("narrative-dual-sink");
-    // Block the detailed and JSON destinations with existing
-    // directories; only the concise sink can succeed.
+    // Block the detailed destination with an existing directory; the JSON
+    // sink must still succeed.
     std::fs::create_dir(dir.path().join("findings.txt")).expect("blocker dir creatable");
-    std::fs::create_dir(dir.path().join("report.json")).expect("blocker dir creatable");
     let outcome = run_bin(&[
         OsStr::new("analyze-fixture"),
         fixture_path("happy.json").as_os_str(),
@@ -75,25 +74,20 @@ fn two_simultaneous_sink_failures_preserve_the_remaining_success() {
         outcome.stderr
     );
     assert!(
-        outcome
-            .stderr
-            .contains("sink: failed output sink json failed at"),
-        "stderr must carry the json failure discriminant, got: {}",
+        outcome.stderr.contains("sink: ok json"),
+        "stderr must carry the json success discriminant, got: {}",
         outcome.stderr
     );
     assert!(
-        outcome.stderr.contains("sink: ok concise"),
-        "stderr must carry the concise success discriminant, got: {}",
-        outcome.stderr
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not create a config artifact"
     );
     assert_eq!(
         dir_entries(dir.path()),
-        vec!["findings.txt", "hardening.conf", "report.json"],
+        vec!["findings.txt", "report.json"],
         "no hidden temp residue may survive a partial failure"
     );
 
-    // The preserved success must be byte-identical to the same
-    // invocation run with the blockers removed.
     let clean_dir = unique_tempdir("narrative-dual-sink-clean");
     let outcome = run_bin(&[
         OsStr::new("analyze-fixture"),
@@ -104,12 +98,11 @@ fn two_simultaneous_sink_failures_preserve_the_remaining_success() {
         clean_dir.path().join("report.json").as_os_str(),
     ]);
     assert_eq!(outcome.code, Some(0), "stderr: {}", outcome.stderr);
-    let preserved = std::fs::read(dir.path().join("hardening.conf")).expect("preserved concise");
-    let expected =
-        std::fs::read(clean_dir.path().join("hardening.conf")).expect("clean concise readable");
+    let preserved = std::fs::read(dir.path().join("report.json")).expect("preserved json");
+    let expected = std::fs::read(clean_dir.path().join("report.json")).expect("clean json");
     assert_eq!(
         preserved, expected,
-        "the concise success must be preserved byte-for-byte on partial failure"
+        "the JSON success must be preserved byte-for-byte on partial failure"
     );
 }
 
@@ -175,7 +168,7 @@ fn trace_cap_emits_truncation_fields_and_identical_artifacts() {
     let baseline = run_bin(&baseline_args);
     assert_eq!(baseline.code, Some(0), "stderr: {}", baseline.stderr);
 
-    for artifact in ["findings.txt", "hardening.conf", "report.json"] {
+    for artifact in ["findings.txt", "report.json"] {
         let capped_bytes =
             std::fs::read(capped_dir.path().join(artifact)).expect("capped artifact readable");
         let baseline_bytes =
@@ -214,6 +207,7 @@ fn binary_surface_exposes_no_auto_apply_or_install_command() {
     assert!(
         sub_help.stdout.contains("--output-dir")
             && sub_help.stdout.contains("--json")
+            && sub_help.stdout.contains("--emit-config")
             && sub_help.stdout.contains("--no-detailed")
             && sub_help.stdout.contains("--no-concise")
             && sub_help.stdout.contains("--max-trace-events")

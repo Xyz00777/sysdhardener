@@ -95,8 +95,8 @@ fn concise_projection_is_permutation_invariant() {
     let b_lines: Vec<String> = lines_of(&b);
     assert_eq!(a_lines.first().map(String::as_str), Some(CONCISE_WARNING));
     assert_eq!(b_lines.first().map(String::as_str), Some(CONCISE_WARNING));
-    let a_set: Vec<String> = a_lines.get(1..).unwrap_or_default().to_vec();
-    let b_set: Vec<String> = b_lines.get(1..).unwrap_or_default().to_vec();
+    let a_set: Vec<String> = a_lines.get(2..).unwrap_or_default().to_vec();
+    let b_set: Vec<String> = b_lines.get(2..).unwrap_or_default().to_vec();
     let a_sorted = sort_strings(a_set);
     let b_sorted = sort_strings(b_set);
     assert_eq!(
@@ -167,7 +167,7 @@ fn concise_setting_lines_carry_no_trace_or_comment_markers() {
     let concise =
         project_concise(std::slice::from_ref(&happy)).expect("happy projection must succeed");
     for (index, line) in lines_of(&concise).iter().enumerate() {
-        if index == 0 {
+        if index < 2 {
             continue;
         }
         assert!(!line.starts_with('#'), "no comment marker: {line:?}");

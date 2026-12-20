@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::error::{Error, SUPPORTED_REPORT_SCHEMA};
 use crate::evidence::{ActionableOutput, EvidenceContext, EvidenceDomainStatus, ExecutionContext};
 use crate::finding::Finding;
+use crate::identity::ProcessIdentity;
 use crate::recommendation::EventLoss;
 use crate::schema::SchemaVersion;
 use crate::target_status::TargetStatus;
@@ -32,6 +33,10 @@ pub struct Report<'a> {
     pub(crate) coverage: &'a [EvidenceDomainStatus],
     pub(crate) evidence_sufficient: bool,
     pub(crate) event_loss: EventLoss,
+    pub(crate) target_identity: Option<ProcessIdentity>,
+    pub(crate) expected_identity: Option<ProcessIdentity>,
+    pub(crate) identity_mismatch: bool,
+    pub(crate) identity_warning: Option<&'static str>,
 }
 
 impl<'a> Report<'a> {
@@ -49,6 +54,10 @@ impl<'a> Report<'a> {
             coverage: &[],
             evidence_sufficient: false,
             event_loss: EventLoss::from_counts(0, 0),
+            target_identity: None,
+            expected_identity: None,
+            identity_mismatch: false,
+            identity_warning: None,
         }
     }
 
@@ -66,6 +75,10 @@ impl<'a> Report<'a> {
             coverage: &[],
             evidence_sufficient: false,
             event_loss: EventLoss::from_counts(0, 0),
+            target_identity: None,
+            expected_identity: None,
+            identity_mismatch: false,
+            identity_warning: None,
         }
     }
 
@@ -77,7 +90,7 @@ impl<'a> Report<'a> {
         host: Option<u32>,
         known_gaps: &'a [&'a str],
         observed_cgroups: &'a [String],
-        context: EvidenceContext,
+        context: &EvidenceContext,
         actionability: &'a ActionableOutput,
         event_loss: EventLoss,
     ) -> Self {
@@ -92,6 +105,10 @@ impl<'a> Report<'a> {
             coverage: actionability.domains(),
             evidence_sufficient: actionability.is_actionable(),
             event_loss,
+            target_identity: context.target_identity().cloned(),
+            expected_identity: context.expected_identity().cloned(),
+            identity_mismatch: context.identity_mismatch(),
+            identity_warning: context.identity_warning(),
         }
     }
 
@@ -154,6 +171,30 @@ impl<'a> Report<'a> {
     pub const fn event_loss(&self) -> EventLoss {
         self.event_loss
     }
+
+    /// Actual observed process identity, when available.
+    #[must_use]
+    pub const fn target_identity(&self) -> Option<&ProcessIdentity> {
+        self.target_identity.as_ref()
+    }
+
+    /// Requested/expected service identity, when supplied.
+    #[must_use]
+    pub const fn expected_identity(&self) -> Option<&ProcessIdentity> {
+        self.expected_identity.as_ref()
+    }
+
+    /// Whether the observed identity differs from the expected context.
+    #[must_use]
+    pub const fn identity_mismatch(&self) -> bool {
+        self.identity_mismatch
+    }
+
+    /// Stable identity warning, when present.
+    #[must_use]
+    pub const fn identity_warning(&self) -> Option<&'static str> {
+        self.identity_warning
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -168,6 +209,10 @@ struct ReportWireV2<'a> {
     host_systemd_version: Option<u32>,
     known_gaps: &'a [&'a str],
     observed_cgroups: &'a [String],
+    target_identity: Option<ProcessIdentity>,
+    expected_identity: Option<ProcessIdentity>,
+    identity_mismatch: bool,
+    identity_warning: Option<&'static str>,
 }
 
 /// Serialize a v2 report envelope to wire bytes.
@@ -195,6 +240,10 @@ pub fn serialize_report_v2(report: &Report<'_>) -> Result<Vec<u8>, Error> {
         host_systemd_version: report.host_systemd_version,
         known_gaps: report.known_gaps,
         observed_cgroups: report.observed_cgroups,
+        target_identity: report.target_identity.clone(),
+        expected_identity: report.expected_identity.clone(),
+        identity_mismatch: report.identity_mismatch,
+        identity_warning: report.identity_warning,
     };
     serde_json::to_vec(&wire).map_err(|e| Error::ReportSerialize(e.to_string()))
 }

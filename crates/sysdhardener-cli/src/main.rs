@@ -32,6 +32,8 @@
 pub(crate) mod app;
 #[cfg(feature = "bpf-observe")]
 pub(crate) mod bpf_observe;
+#[cfg(feature = "bpf-observe")]
+pub(crate) mod bpf_preflight;
 pub(crate) mod cli;
 pub(crate) mod cli_attach;
 pub(crate) mod cli_identity;

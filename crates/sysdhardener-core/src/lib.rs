@@ -76,6 +76,12 @@ mod projection_seam;
 mod recommendation;
 mod report;
 mod schema;
+#[cfg(feature = "seccomp-experimental")]
+pub mod seccomp_prototype;
+#[cfg(feature = "seccomp-experimental")]
+mod seccomp_prototype_model;
+#[cfg(feature = "seccomp-experimental")]
+mod seccomp_prototype_tables;
 mod sink_outcome;
 mod sinks;
 mod sinks_render;

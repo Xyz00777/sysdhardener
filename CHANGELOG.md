@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add a gated experimental seccomp evaluation prototype (`seccomp-experimental` feature): architecture-validated allow-list/deny-list comparison, systemd syscall-group validation, argument-sensitive filter requirements, explicit failure policy, and fail-closed refusals for partial/single-window/incomplete evidence; never wired into production output.
+- Add `docs/seccomp-evaluation.md` comparative design and a disposable-VM controlled-service evaluation script; `SystemCallFilter=` remains unimplemented/deferred research.
 - Add argument-sensitive `RestrictNamespaces=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `LockPersonality=`, and `MemoryDenyWriteExecute=` candidates with safe/used/unknown argument classification; missing or truncated argument metadata fails closed.
 - Add IPC and user-namespace restrictions (`PrivateIPC=`, `RemoveIPC=`, `PrivateUsers=`) plus observer syscall-argument capture for namespace, scheduler, mode, personality, memory-protection, shared-memory, and IPC calls.
 - Extend directive coverage docs, README, and version gates for the process/memory/IPC restriction group.

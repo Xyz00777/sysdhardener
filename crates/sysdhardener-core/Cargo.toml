@@ -24,6 +24,14 @@ tracing = { workspace = true }
 # workspace verification gates run `--all-features` and the crate's own
 # tests enable it via the self dev-dependency below.
 testing = []
+# Experimental seccomp evaluation prototype. Never wired into production
+# recommendations; requires explicit opt-in for research/evaluation only.
+seccomp-experimental = []
+
+[[example]]
+name = "seccomp_prototype"
+path = "examples/seccomp_prototype.rs"
+required-features = ["seccomp-experimental"]
 
 [dev-dependencies]
 proptest = { workspace = true }

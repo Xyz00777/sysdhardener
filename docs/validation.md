@@ -127,6 +127,19 @@ confirms the systemd 259 incompatibility between `PrivateUsers=yes` and
 PrivateUsers is withheld when RestrictFileSystems is emitted. This validates
 one kernel/systemd pair; candidates remain provisional.
 
+## Experimental seccomp prototype evaluation
+
+`scripts/vm-seccomp-prototype-eval.sh --disposable-vm <prototype-binary>` runs
+the gated experimental prototype on the reference VM. On 2026-12-21 (Ubuntu
+26.04, kernel `7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) the allow-list and
+deny-list experimental policies passed `systemd-analyze verify`, partial/single
+window/unsupported-architecture/unsupported-syscall inputs were refused without
+emitting policy, and a controlled service under the experimental deny-list
+policy preserved file read/write while `unshare(CLONE_NEWNET)` was blocked with
+`EPERM` (`VM_SECCOMP_PROTOTYPE=PASS`). This is prototype evidence only:
+`SystemCallFilter=` remains unemitted by the production pipeline and is not
+qualified for production use.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

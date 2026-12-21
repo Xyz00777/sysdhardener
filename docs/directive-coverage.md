@@ -55,7 +55,7 @@ into the implemented table.
 
 | Directive group | Status | Required additional evidence | Version constraint |
 | --- | --- | --- | --- |
-| `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Not implemented; deferred research | Complete syscall map, architecture handling, argument-sensitive filtering, and safe seccomp derivation. | Deferred; no production output until VM compatibility is proven. |
+| `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Not implemented; deferred research | Complete syscall map, architecture handling, argument-sensitive filtering, and safe seccomp derivation. See [`seccomp-evaluation.md`](seccomp-evaluation.md) for the comparative research and feature-gated prototype; no production output until VM qualification is proven. | Deferred; experimental-only prototype exists behind `seccomp-experimental`. |
 
 ## Not safely derivable from syscall observation alone
 

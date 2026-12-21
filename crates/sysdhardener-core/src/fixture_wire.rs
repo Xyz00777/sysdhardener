@@ -53,6 +53,10 @@ pub(crate) struct EventWireV1 {
     pub(crate) args_unknown: bool,
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if predicates take a reference"
+)]
 const fn is_false(value: &bool) -> bool {
     !*value
 }

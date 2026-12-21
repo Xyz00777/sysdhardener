@@ -198,10 +198,12 @@ fn report_coverage_includes_syscalls_domain_not_applicable_by_default() {
     )
     .expect("analysis runs");
     let report: serde_json::Value = serde_json::from_slice(&summary.report_bytes).expect("json");
-    let domains = report["coverage"].as_array().expect("coverage array");
-    assert!(
-        domains
-            .iter()
-            .any(|entry| { entry["domain"] == "syscalls" && entry["state"] == "not_applicable" })
-    );
+    let domains = report
+        .get("coverage")
+        .and_then(serde_json::Value::as_array)
+        .expect("coverage array");
+    assert!(domains.iter().any(|entry| {
+        entry.get("domain") == Some(&serde_json::json!("syscalls"))
+            && entry.get("state") == Some(&serde_json::json!("not_applicable"))
+    }));
 }

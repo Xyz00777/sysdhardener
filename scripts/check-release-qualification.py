@@ -43,21 +43,29 @@ def verify_artifact(path: Path) -> None:
         with tarfile.open(path, "r:gz") as archive:
             archive.extractall(temp, filter="data")
         extracted = Path(temp)
-        for required in ("sysdhardener", "README.md", "LICENSE"):
+        for required in ("sysdhardener", "sysdhardener-ebpf", "README.md", "LICENSE"):
             if not (extracted / required).is_file():
                 raise SystemExit(f"ERROR: archive missing {required}")
+        obj_bytes = (extracted / "sysdhardener-ebpf").read_bytes()
+        if len(obj_bytes) < 20 or obj_bytes[:4] != b"\x7fELF" or int.from_bytes(obj_bytes[18:20], "little") != 247:
+            raise SystemExit("ERROR: archive sysdhardener-ebpf is not a valid eBPF ELF (EM_BPF=247)")
         binary = extracted / "sysdhardener"
         help_result = subprocess.run(
             [str(binary), "--help"], check=False, capture_output=True, text=True
         )
         if help_result.returncode != 0:
             raise SystemExit(f"ERROR: artifact --help failed: {help_result.stderr}")
+        bpf_help_result = subprocess.run(
+            [str(binary), "bpf-observe", "--help"], check=False, capture_output=True, text=True
+        )
+        if bpf_help_result.returncode != 0:
+            raise SystemExit(f"ERROR: artifact bpf-observe --help failed: {bpf_help_result.stderr}")
         version_result = subprocess.run(
             [str(binary), "--version"], check=False, capture_output=True, text=True
         )
         if version_result.returncode != 0 or not version_result.stdout.startswith("sysdhardener "):
             raise SystemExit(f"ERROR: artifact --version failed: {version_result.stderr}")
-        print("artifact smoke OK: sysdhardener --help and --version")
+        print("artifact smoke OK: sysdhardener --help, bpf-observe --help, and --version")
 
 
 def verify_sbom(path: Path) -> None:
@@ -77,6 +85,8 @@ def verify_sbom(path: Path) -> None:
     component = data.get("metadata", {}).get("component", {})
     if component.get("name") != "sysdhardener" or not component.get("version"):
         raise SystemExit("ERROR: SBOM metadata component missing")
+    if not any(item.get("name") == "sysdhardener-ebpf" for item in components):
+        raise SystemExit("ERROR: SBOM missing sysdhardener-ebpf component")
     print(f"SBOM OK: {path.name} ({len(components)} components, version {component['version']})")
 
 

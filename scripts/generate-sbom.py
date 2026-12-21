@@ -44,6 +44,22 @@ def main() -> int:
         if isinstance(license_name, str) and license_name.strip():
             component["licenses"] = [{"expression": license_name.strip()}]
         components.append(component)
+    ebpf_manifest = tomllib.loads((root / "crates/sysdhardener-ebpf/Cargo.toml").read_text())
+    ebpf_version = str(ebpf_manifest["package"]["version"])
+    ebpf_component = {
+        "type": "library",
+        "name": "sysdhardener-ebpf",
+        "version": ebpf_version,
+        "purl": f"pkg:cargo/sysdhardener-ebpf@{ebpf_version}",
+        "bom-ref": f"sysdhardener-ebpf@{ebpf_version}",
+        "licenses": [{"expression": "MIT"}],
+        "properties": [{"name": "sysext:component:kind", "value": "ebpf-program"}],
+    }
+    object_path = root / "crates/sysdhardener-ebpf/target/bpfel-unknown-none/release/sysdhardener-ebpf"
+    if object_path.is_file():
+        digest = hashlib.sha256(object_path.read_bytes()).hexdigest()
+        ebpf_component["hashes"] = [{"alg": "SHA-256", "content": digest}]
+    components.append(ebpf_component)
     components.sort(key=lambda item: (item["name"], item["version"], item["bom-ref"]))
     digest = hashlib.sha256(
         json.dumps(components, sort_keys=True, separators=(",", ":")).encode()

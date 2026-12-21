@@ -30,6 +30,11 @@ jobs:
         with:
           toolchain: 1.87.0
 
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
       - name: Detect version bump
         id: version
         shell: bash
@@ -72,6 +77,10 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Build eBPF object
+        if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
+        run: nix develop --command bash scripts/build-ebpf.sh
+
       - name: Build Linux x86-64 executable
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         env:
@@ -79,11 +88,13 @@ jobs:
         run: |
           set -euo pipefail
           export RUSTFLAGS="--remap-path-prefix=${GITHUB_WORKSPACE}=/build/source --remap-path-prefix=${HOME}/.cargo=/build/cargo"
-          cargo build --locked --release --target x86_64-unknown-linux-gnu -p sysdhardener-cli --bin sysdhardener
+          cargo build --locked --release --target x86_64-unknown-linux-gnu --features bpf-observe -p sysdhardener-cli --bin sysdhardener
 
       - name: Smoke-test executable
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
-        run: ./target/x86_64-unknown-linux-gnu/release/sysdhardener --help
+        run: |
+          ./target/x86_64-unknown-linux-gnu/release/sysdhardener --help
+          ./target/x86_64-unknown-linux-gnu/release/sysdhardener bpf-observe --help
 
       - name: Package executable and checksum
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
@@ -94,8 +105,9 @@ jobs:
           set -euo pipefail
           mkdir release-assets
           cp target/x86_64-unknown-linux-gnu/release/sysdhardener release-assets/
+          cp crates/sysdhardener-ebpf/target/bpfel-unknown-none/release/sysdhardener-ebpf release-assets/
           cp README.md LICENSE release-assets/
-          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner -C release-assets -cf - sysdhardener README.md LICENSE | gzip -n > "sysdhardener-linux-x86_64.tar.gz"
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner -C release-assets -cf - sysdhardener sysdhardener-ebpf README.md LICENSE | gzip -n > "sysdhardener-linux-x86_64.tar.gz"
           sha256sum sysdhardener-linux-x86_64.tar.gz > sysdhardener-linux-x86_64.tar.gz.sha256
           python3 scripts/generate-sbom.py > sysdhardener-linux-x86_64.cdx.json
           sha256sum sysdhardener-linux-x86_64.cdx.json > sysdhardener-linux-x86_64.cdx.json.sha256

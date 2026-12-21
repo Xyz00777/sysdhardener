@@ -23,7 +23,7 @@ pub fn serialize_fixture_v2(fixture: &Fixture) -> Result<Vec<u8>, Error> {
     for event in &fixture.events {
         let family = event.address_family();
         if let AddressFamily::Other(tag) = family
-            && !matches!(tag, "capability" | "fs" | "unknown")
+            && !matches!(tag, "capability" | "fs" | "syscall" | "unknown")
         {
             return Err(Error::FixtureOtherFamilyUnsupported((*tag).to_owned()));
         }
@@ -36,6 +36,8 @@ pub fn serialize_fixture_v2(fixture: &Fixture) -> Result<Vec<u8>, Error> {
             args: event.args().to_owned(),
             pid: event.pid(),
             cgroup: event.cgroup().map(ToOwned::to_owned),
+            syscall: event.syscall().map(ToOwned::to_owned),
+            args_unknown: event.args_unknown(),
         });
     }
     let wire = FixtureWireV1 {
@@ -48,6 +50,7 @@ pub fn serialize_fixture_v2(fixture: &Fixture) -> Result<Vec<u8>, Error> {
         dropped_events: fixture.dropped_events,
         truncated: fixture.truncated,
         merged_from: fixture.merged_from.clone(),
+        known_gaps: fixture.known_gaps.clone(),
         events,
     };
     serde_json::to_vec(&wire).map_err(|error| Error::ReportSerialize(error.to_string()))

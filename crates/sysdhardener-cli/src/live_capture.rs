@@ -38,6 +38,12 @@ pub fn ptrace_fixture(
         stats.dropped_events(),
         stats.limit_hit().is_some(),
     )
+    .with_known_gaps(
+        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS
+            .iter()
+            .map(|gap| (*gap).to_owned())
+            .collect(),
+    )
 }
 
 pub fn analyze(

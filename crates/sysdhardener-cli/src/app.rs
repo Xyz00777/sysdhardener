@@ -157,6 +157,7 @@ pub(crate) const fn classify_analysis_error(error: sysdhardener_core::Error) -> 
         | E::EventLossInconsistent { .. }
         | E::EventIdDuplicate { .. }
         | E::EventIdEmpty { .. }
+        | E::SyscallMetadataMalformed { .. }
         | E::Io { .. }
         | E::JsonSyntax { .. }
         | E::JsonShape(_)

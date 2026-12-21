@@ -39,6 +39,7 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
     }
 
     let mut merged_from: Vec<String> = Vec::new();
+    let mut known_gaps: Vec<String> = Vec::new();
     let mut events: Vec<ObservedEvent> = Vec::new();
     let mut seen_events: u32 = 0;
     let mut dropped_events: u32 = 0;
@@ -53,6 +54,11 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
                 merged_from.push(id);
             }
         }
+        for gap in &fixture.known_gaps {
+            if !known_gaps.contains(gap) {
+                known_gaps.push(gap.clone());
+            }
+        }
         seen_events = seen_events.saturating_add(fixture.seen_events);
         dropped_events = dropped_events.saturating_add(fixture.dropped_events);
         truncated |= fixture.truncated;
@@ -61,16 +67,22 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
         last_timestamp = last_timestamp.max(fixture.last_timestamp.unix_ms());
         for event in &fixture.events {
             let event_id = format!("{window}:{}:{}", fixture.id, event.event_id());
-            events.push(ObservedEvent::new_with_pid_cgroup(
-                event.source_id().clone(),
-                event_id,
-                crate::timestamp::FixtureTimestamp::from_raw_checked(event.timestamp_unix_ms()),
-                event.address_family(),
-                event.outcome(),
-                event.args().to_owned(),
-                event.pid(),
-                event.cgroup().map(ToOwned::to_owned),
-            ));
+            events.push(
+                ObservedEvent::new_with_pid_cgroup(
+                    event.source_id().clone(),
+                    event_id,
+                    crate::timestamp::FixtureTimestamp::from_raw_checked(event.timestamp_unix_ms()),
+                    event.address_family(),
+                    event.outcome(),
+                    event.args().to_owned(),
+                    event.pid(),
+                    event.cgroup().map(ToOwned::to_owned),
+                )
+                .with_syscall_metadata(
+                    event.syscall().map(ToOwned::to_owned),
+                    event.args_unknown(),
+                ),
+            );
         }
     }
     check_unique_event_ids(&events)?;
@@ -93,6 +105,7 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
         dropped_events,
         truncated,
         merged_from,
+        known_gaps,
         events,
     })
 }

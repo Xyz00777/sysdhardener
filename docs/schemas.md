@@ -23,6 +23,7 @@ the input boundary and map to exit code 3.
 | `dropped_events` | integer | yes | v1: must not exceed `seen_events`. v2: may exceed it after a live capture budget drops events. |
 | `truncated` | boolean | v2 yes | A capture budget truncated the window. Defaults to `false` when omitted on input. |
 | `merged_from` | array of strings | no | v2 only. Fixture IDs that contributed to a merge. |
+| `known_gaps` | array of strings | no | v2 only. Known observation gaps carried from capture/merge. |
 | `events` | array | yes | Events in wire order. |
 
 ### Fixture event
@@ -37,6 +38,8 @@ the input boundary and map to exit code 3.
 | `args` | string | yes | Opaque event arguments. |
 | `pid` | integer or null | no | v2 live capture only. Producing pid. |
 | `cgroup` | string or null | no | v2 live capture only. Producing cgroup path. |
+| `syscall` | string or null | no | v2 structured canonical syscall name; empty/whitespace rejected. |
+| `args_unknown` | boolean | no | v2 argument decoding incomplete flag (default false). |
 
 | Field | Wire tags (JSON string) |
 | --- | --- |
@@ -44,7 +47,7 @@ the input boundary and map to exit code 3.
 | `address_family` | `unix`, `inet`, `inet6`, `netlink`, `packet` |
 | `outcome` | `success`, `error`, `interrupted`, `unknown` |
 
-The v1 address-family tag table is the closed five-family set. Fixture v2 additionally accepts the live-only tags `capability`, `fs`, and `unknown`.
+The v1 address-family tag table is the closed five-family set. Fixture v2 additionally accepts the live-only tags `capability`, `fs`, `syscall`, and `unknown`.
 
 A schema-valid fixture can still fail during projection with exit code 4 when its successful family set cannot be rendered by the closed concise mapping. This is intentionally a processing failure, not an input-schema failure.
 
@@ -138,7 +141,7 @@ Target status is tagged by `kind`:
 | `validation_procedure` | `confirm_no_out_of_set_use` |
 | `coverage` | `complete`, `degraded`, `unknown` |
 | `coverage[].state` | `complete`, `partial`, `unknown`, `missing`, `not_applicable` |
-| `evidence_domain` | `address_families`, `capabilities`, `filesystem`, `process_tree`, `target_status`, `event_loss` |
+| `evidence_domain` | `address_families`, `capabilities`, `filesystem`, `process_tree`, `target_status`, `event_loss`, `syscalls` |
 | `systemd_compatibility` | `supported`, `unsupported`, `unknown` |
 | `support` | `supported`, `unknown` |
 | `verification` | `verified`, `unverified`, `unknown` |

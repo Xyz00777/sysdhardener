@@ -194,6 +194,7 @@ fn wire_parser_honors_serde_rename_for_schema_version() {
             "dropped_events",
             "truncated",
             "merged_from",
+            "known_gaps",
             "events",
         ],
         "the raw_schema_version field must surface as its wire name schema_version"
@@ -210,6 +211,8 @@ fn wire_parser_honors_serde_rename_for_schema_version() {
             "args",
             "pid",
             "cgroup",
+            "syscall",
+            "args_unknown",
         ]
     );
 }

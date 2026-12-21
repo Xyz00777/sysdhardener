@@ -223,7 +223,7 @@ pub fn run_analysis_from_fixture_with_context(
     let has_address_evidence = fixture.events().iter().any(|event| {
         !matches!(
             event.address_family(),
-            crate::fixture::AddressFamily::Other("capability" | "fs")
+            crate::fixture::AddressFamily::Other("capability" | "fs" | "syscall")
         )
     });
     if has_address_evidence {

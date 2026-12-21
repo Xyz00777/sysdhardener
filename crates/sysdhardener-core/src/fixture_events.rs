@@ -85,8 +85,28 @@ impl Fixture {
             dropped_events,
             truncated,
             merged_from: Vec::new(),
+            known_gaps: Vec::new(),
             events,
         }
+    }
+
+    /// Attach known observation gaps to this fixture.
+    #[must_use]
+    pub fn with_known_gaps(mut self, known_gaps: Vec<String>) -> Self {
+        self.known_gaps = known_gaps;
+        self
+    }
+
+    /// Known observation gaps recorded in the fixture envelope.
+    #[must_use]
+    pub fn known_gaps(&self) -> &[String] {
+        &self.known_gaps
+    }
+
+    /// Number of independent windows represented in this envelope.
+    #[must_use]
+    pub fn windows_evaluated(&self) -> usize {
+        self.merged_from.len().max(1)
     }
 
     /// Override the opaque fixture identifier.

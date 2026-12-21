@@ -155,6 +155,11 @@ pub fn gate_actionable_output(signals: EvidenceSignals) -> ActionableOutput {
             target_status_detail(signals.target_status),
         ),
         event_loss_domain(signals.dropped_events, signals.truncated),
+        EvidenceDomainStatus::new(
+            EvidenceDomain::Syscalls,
+            CoverageState::NotApplicable,
+            "no seccomp directive was emitted",
+        ),
     ];
     let actionable = domains.iter().all(|status| status.state().is_sufficient());
     ActionableOutput::new(actionable, domains)

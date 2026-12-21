@@ -30,6 +30,8 @@ pub(crate) struct FixtureWireV1 {
     pub(crate) truncated: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) merged_from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) known_gaps: Vec<String>,
     pub(crate) events: Vec<EventWireV1>,
 }
 
@@ -45,6 +47,14 @@ pub(crate) struct EventWireV1 {
     pub(crate) pid: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) cgroup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) syscall: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) args_unknown: bool,
+}
+
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Map a `serde_json` error to a typed boundary [`Error`].

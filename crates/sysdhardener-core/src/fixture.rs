@@ -54,6 +54,7 @@ impl AddressFamily {
         match tag {
             "capability" => Ok(Self::Other("capability")),
             "fs" => Ok(Self::Other("fs")),
+            "syscall" => Ok(Self::Other("syscall")),
             "unknown" => Ok(Self::Other("unknown")),
             _ => Self::from_wire_tag(tag),
         }
@@ -171,6 +172,7 @@ pub struct Fixture {
     pub(crate) dropped_events: u32,
     pub(crate) truncated: bool,
     pub(crate) merged_from: Vec<String>,
+    pub(crate) known_gaps: Vec<String>,
     pub(crate) events: Vec<ObservedEvent>,
 }
 
@@ -281,16 +283,24 @@ pub fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
         } else {
             AddressFamily::from_wire_tag(&raw.address_family)?
         };
-        events.push(ObservedEvent::new_with_pid_cgroup(
-            SourceId::parse(&raw.source_id)?,
-            raw.event_id,
-            FixtureTimestamp::from_raw_checked(raw.timestamp_unix_ms),
-            family,
-            EventOutcome::from_wire_tag(&raw.outcome)?,
-            raw.args,
-            raw.pid,
-            raw.cgroup,
-        ));
+        if let Some(syscall) = &raw.syscall
+            && (syscall.is_empty() || syscall.chars().any(char::is_whitespace))
+        {
+            return Err(Error::SyscallMetadataMalformed { index });
+        }
+        events.push(
+            ObservedEvent::new_with_pid_cgroup(
+                SourceId::parse(&raw.source_id)?,
+                raw.event_id,
+                FixtureTimestamp::from_raw_checked(raw.timestamp_unix_ms),
+                family,
+                EventOutcome::from_wire_tag(&raw.outcome)?,
+                raw.args,
+                raw.pid,
+                raw.cgroup,
+            )
+            .with_syscall_metadata(raw.syscall, raw.args_unknown),
+        );
     }
 
     check_unique_event_ids(&events)?;
@@ -305,6 +315,7 @@ pub fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
         dropped_events: wire.dropped_events,
         truncated: wire.truncated,
         merged_from: wire.merged_from,
+        known_gaps: wire.known_gaps,
         events,
     })
 }

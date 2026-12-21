@@ -50,7 +50,9 @@ fn private_network_state(events: &[ObservedEvent]) -> NetState {
     let mut state = NetState::Absent;
     for event in events.iter().filter(|event| active(event)) {
         let next = match event.address_family() {
-            AddressFamily::Unix | AddressFamily::Other("capability" | "fs") => NetState::Absent,
+            AddressFamily::Unix | AddressFamily::Other("capability" | "fs" | "syscall") => {
+                NetState::Absent
+            }
             AddressFamily::Inet
             | AddressFamily::Inet6
             | AddressFamily::Netlink

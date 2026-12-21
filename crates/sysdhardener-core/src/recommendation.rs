@@ -205,7 +205,10 @@ pub enum ValidationProcedure {
 }
 
 fn is_address_family_evidence(family: AddressFamily) -> bool {
-    !matches!(family, AddressFamily::Other("capability" | "fs"))
+    !matches!(
+        family,
+        AddressFamily::Other("capability" | "fs" | "syscall")
+    )
 }
 
 /// Produce the single provisional `RestrictAddressFamilies=` candidate
@@ -307,7 +310,7 @@ pub fn recommend_restrict_address_families(
     let unknown_address_family = bundle.entries().any(|entry| {
         matches!(
             entry.family(),
-            AddressFamily::Other(tag) if tag != "capability" && tag != "fs"
+            AddressFamily::Other(tag) if tag != "capability" && tag != "fs" && tag != "syscall"
         )
     });
     let evidence_sufficient = coverage == CoverageQuality::Complete

@@ -206,6 +206,7 @@ fn report_doc_tag_table_matches_serde_tags() {
                 EvidenceDomain::ProcessTree,
                 EvidenceDomain::TargetStatus,
                 EvidenceDomain::EventLoss,
+                EvidenceDomain::Syscalls,
             ]),
             "support" => unit_tags(&[SupportStatus::Supported, SupportStatus::Unknown]),
             "verification" => unit_tags(&[

@@ -41,6 +41,8 @@ pub enum EvidenceDomain {
     TargetStatus,
     /// Declared captured/dropped event accounting.
     EventLoss,
+    /// Structured syscall evidence for optional seccomp derivation.
+    Syscalls,
 }
 
 impl EvidenceDomain {
@@ -54,6 +56,7 @@ impl EvidenceDomain {
             Self::ProcessTree => "process_tree",
             Self::TargetStatus => "target_status",
             Self::EventLoss => "event_loss",
+            Self::Syscalls => "syscalls",
         }
     }
 }

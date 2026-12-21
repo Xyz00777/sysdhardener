@@ -143,3 +143,65 @@ fn fixture_sink_writes_atomic_0600_capture() {
     assert_eq!(parsed.fixture_id(), "window-sink");
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn syscall_metadata_known_gaps_and_syscall_family_round_trip_and_merge() {
+    let event = event("e1", AddressFamily::Other("syscall"), 300)
+        .with_syscall_metadata(Some("read".to_owned()), true);
+    let fixture = Fixture::from_observation_with_id(
+        "window-syscall".to_owned(),
+        vec![event],
+        CoverageQuality::Complete,
+        0,
+        false,
+    )
+    .with_known_gaps(vec!["getpeername".to_owned()]);
+    let bytes = serialize_fixture_v2(&fixture).expect("fixture serializes");
+    let parsed = parse_fixture(&bytes).expect("fixture parses");
+    let parsed_event = parsed.events().first().expect("event");
+    assert_eq!(
+        parsed_event.address_family(),
+        AddressFamily::Other("syscall")
+    );
+    assert_eq!(parsed_event.syscall(), Some("read"));
+    assert!(parsed_event.args_unknown());
+    assert_eq!(parsed.known_gaps(), &["getpeername"]);
+    assert_eq!(parsed.windows_evaluated(), 1);
+
+    let merged = merge_fixtures(&[parsed.clone(), parsed]).expect("merge");
+    assert_eq!(merged.windows_evaluated(), 1);
+    assert_eq!(merged.known_gaps(), &["getpeername"]);
+    let merged_event = merged.events().first().expect("merged event");
+    assert_eq!(merged_event.syscall(), Some("read"));
+    assert!(merged_event.args_unknown());
+}
+
+#[test]
+fn malformed_syscall_metadata_is_rejected() {
+    let bytes = br#"{"schema_version":2,"fixture_id":"bad-syscall","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":0,"coverage":"complete","seen_events":1,"dropped_events":0,"truncated":false,"events":[{"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":0,"address_family":"syscall","outcome":"success","args":"x","syscall":" "}]}"#;
+    assert!(matches!(
+        parse_fixture(bytes),
+        Err(Error::SyscallMetadataMalformed { index: 0 })
+    ));
+}
+
+#[test]
+fn report_coverage_includes_syscalls_domain_not_applicable_by_default() {
+    let fixture = v2_fixture("window-coverage", CoverageQuality::Complete);
+    let summary = sysdhardener_core::run_analysis_from_fixture(
+        &fixture,
+        sysdhardener_core::Capability::ExpectedRoot,
+        &sysdhardener_core::RestrictAddressFamilies::record(),
+        0,
+        None,
+        &[],
+    )
+    .expect("analysis runs");
+    let report: serde_json::Value = serde_json::from_slice(&summary.report_bytes).expect("json");
+    let domains = report["coverage"].as_array().expect("coverage array");
+    assert!(
+        domains
+            .iter()
+            .any(|entry| { entry["domain"] == "syscalls" && entry["state"] == "not_applicable" })
+    );
+}

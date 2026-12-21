@@ -155,6 +155,13 @@ pub enum Error {
         index: u32,
     },
 
+    /// Structured syscall metadata was empty or contained whitespace.
+    #[error("fixture event at index {index} carries malformed syscall metadata")]
+    SyscallMetadataMalformed {
+        /// The index of the malformed event.
+        index: u32,
+    },
+
     /// The fixture could not be loaded from the filesystem. Carries
     /// a stable, redacted path description (no host paths leak in
     /// the typed discriminant).

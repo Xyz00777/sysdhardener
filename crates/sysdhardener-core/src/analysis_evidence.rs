@@ -14,7 +14,7 @@ pub(crate) fn has_unknown_address_family(fixture: &Fixture) -> bool {
     fixture.events().iter().any(|event| {
         matches!(
             event.address_family(),
-            AddressFamily::Other(tag) if tag != "capability" && tag != "fs"
+            AddressFamily::Other(tag) if tag != "capability" && tag != "fs" && tag != "syscall"
         )
     })
 }

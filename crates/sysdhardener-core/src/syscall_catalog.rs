@@ -1,7 +1,7 @@
 //! Complete per-architecture Linux syscall name catalog.
 //!
 //! The tables are generated from the Linux headers shipped by the pinned
-//! toolchain (x86_64 `asm/unistd_64.h`; aarch64 generic 64-bit
+//! toolchain (`x86_64` `asm/unistd_64.h`; `aarch64` generic 64-bit
 //! `asm-generic/unistd.h`) and stored one name per line, with blank lines
 //! for unassigned numbers. The catalog is shared by the ptrace observer and
 //! future seccomp derivation so both use the same canonical names.

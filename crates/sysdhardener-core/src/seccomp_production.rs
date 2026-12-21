@@ -51,7 +51,6 @@ fn group_contains(group: &str, syscall: &str) -> bool {
 }
 
 /// Derive a production seccomp policy or return a typed fail-closed refusal.
-#[must_use]
 pub fn derive_seccomp_policy(
     request: &SeccompRequest<'_>,
 ) -> Result<SeccompPolicy, SeccompRefusal> {

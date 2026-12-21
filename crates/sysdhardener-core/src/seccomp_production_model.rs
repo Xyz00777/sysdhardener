@@ -33,7 +33,7 @@ impl SeccompMode {
 /// Typed refusal reason for seccomp policy derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeccompRefusal {
-    /// Architecture is not x86_64 or aarch64.
+    /// Architecture is not `x86_64` or `aarch64`.
     UnsupportedArchitecture(String),
     /// Observation did not cover a complete window.
     IncompleteWindow,
@@ -99,6 +99,10 @@ impl SeccompRefusal {
 
 /// Complete evidence request for production seccomp derivation.
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "evidence-completeness flags are independent explicit request fields"
+)]
 pub struct SeccompRequest<'a> {
     /// Target architecture name.
     pub architecture: &'a str,

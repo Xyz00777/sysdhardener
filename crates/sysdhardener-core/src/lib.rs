@@ -76,6 +76,8 @@ mod projection_seam;
 mod recommendation;
 mod report;
 mod schema;
+mod seccomp_production;
+mod seccomp_production_model;
 #[cfg(feature = "seccomp-experimental")]
 pub mod seccomp_prototype;
 #[cfg(feature = "seccomp-experimental")]
@@ -160,6 +162,10 @@ pub use recommendation::{
 };
 pub use report::{Report, serialize_report_v2};
 pub use schema::SchemaVersion;
+pub use seccomp_production::{
+    SeccompMode, SeccompPolicy, SeccompRefusal, SeccompRequest, derive_seccomp_from_fixture,
+    derive_seccomp_policy,
+};
 pub use sink_outcome::{SinkWriteReport, SinkWriteSuccess, attempt_all_sinks};
 pub use sinks::{ConciseFileSink, DetailedFileSink, JsonFileSink};
 pub use source_id::SourceId;

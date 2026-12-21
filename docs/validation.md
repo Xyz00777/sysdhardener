@@ -146,9 +146,11 @@ qualified for production use.
 release-qualification checklist, packaging gaps, and refusal policy. The only
 qualified release target is `x86_64-unknown-linux-gnu` (Linux x86_64, glibc
 >= 2.35) built by `.github/workflows/release.yml`; `aarch64`, `musl`, and other
-targets are explicitly refused. Packaging evaluation records that reproducible
-builds, signed checksums/attestations, and SBOM generation are not yet
-qualified gaps, and no `1.0` commitment is made.
+targets are explicitly refused. Packaging evaluation records deterministic
+reproducible packaging controls and SBOM generation (local same-environment
+double-build verified byte-identical), while remote runner digest pinning and
+externally signed checksums/attestations remain explicit gaps; no `1.0`
+commitment is made.
 
 On 2026-12-21 a locked release build was packaged as
 `sysdhardener-linux-x86_64.tar.gz` with a SHA-256 checksum, verified by

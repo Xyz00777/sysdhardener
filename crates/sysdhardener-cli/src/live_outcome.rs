@@ -45,6 +45,10 @@ pub const fn classify_attach(
 
 /// Classify an eBPF cgroup window: empty capture or counted loss is
 /// inconclusive. The normal duration-bounded window end is not loss.
+#[cfg_attr(
+    not(feature = "bpf-observe"),
+    allow(dead_code, reason = "used only by the feature-gated bpf-observe mode")
+)]
 pub const fn classify_cgroup(
     events_empty: bool,
     dropped_events: u32,

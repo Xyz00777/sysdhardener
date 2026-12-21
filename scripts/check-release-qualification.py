@@ -60,6 +60,26 @@ def verify_artifact(path: Path) -> None:
         print("artifact smoke OK: sysdhardener --help and --version")
 
 
+def verify_sbom(path: Path) -> None:
+    if not path.is_file():
+        raise SystemExit(f"ERROR: SBOM not found: {path}")
+    import json
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"ERROR: SBOM is not readable JSON: {error}") from error
+    if data.get("bomFormat") != "CycloneDX" or data.get("specVersion") != "1.5":
+        raise SystemExit("ERROR: SBOM is not CycloneDX 1.5")
+    components = data.get("components")
+    if not isinstance(components, list) or not components:
+        raise SystemExit("ERROR: SBOM has no components")
+    component = data.get("metadata", {}).get("component", {})
+    if component.get("name") != "sysdhardener" or not component.get("version"):
+        raise SystemExit("ERROR: SBOM metadata component missing")
+    print(f"SBOM OK: {path.name} ({len(components)} components, version {component['version']})")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True, help="Rust target triple to evaluate")
@@ -68,6 +88,7 @@ def main() -> int:
         type=Path,
         help="Optional release tarball to verify (checksum, contents, --help/--version)",
     )
+    parser.add_argument("--sbom", type=Path, help="Optional SBOM JSON to validate")
     args = parser.parse_args()
     target = args.target
     if target not in QUALIFIED_TARGETS:
@@ -80,6 +101,8 @@ def main() -> int:
     print(f"QUALIFIED: {target} — {QUALIFIED_TARGETS[target]}")
     if args.artifact is not None:
         verify_artifact(args.artifact)
+    if args.sbom is not None:
+        verify_sbom(args.sbom)
     return 0
 
 

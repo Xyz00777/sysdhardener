@@ -34,9 +34,10 @@ fn support_matrix_is_explicit_and_documents_packaging_gaps() {
         "x86_64-unknown-linux-musl",
         "Not qualified",
         "Reproducible builds",
-        "Not qualified:",
+        "Partially qualified",
         "unsigned",
         "SBOM",
+        "generate-sbom.py",
         "Release-qualification checklist",
         "Explicit refusal policy",
         "not a `1.0` commitment",
@@ -64,6 +65,10 @@ fn release_workflow_matches_the_documented_qualified_target() {
         "sysdhardener --help",
         "sha256sum",
         "publish-linux-x86_64",
+        "generate-sbom.py",
+        "attest-build-provenance",
+        "--sort=name",
+        "--remap-path-prefix",
     ] {
         assert!(
             RELEASE_WORKFLOW.contains(needle),

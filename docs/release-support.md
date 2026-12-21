@@ -34,10 +34,10 @@ built or described as best-effort supported.
 
 | Area | Current state | Gap / evaluation result |
 | --- | --- | --- |
-| Release build | `release.yml` builds `x86_64-unknown-linux-gnu` with pinned Rust `1.87.0`, `--locked`, and `Cargo.lock`; smoke-tests `--help` | Build is reproducible only in the loose sense of a pinned toolchain/lockfile; full reproducible-build qualification is not met. |
-| Reproducible builds | `flake.lock`/`Cargo.lock` pin inputs and the release job pins Rust `1.87.0` | **Not qualified:** the GitHub runner image is not digest-pinned, no `SOURCE_DATE_EPOCH` or `--remap-path-prefix` is set, and local inspection shows build/registry paths embedded in the binary. No CI job compares two independent builds byte-for-byte. |
-| Checksums | `sha256sum` is published alongside the archive | Checksums are **unsigned**; no GPG or Sigstore/cosign signature/attestation exists yet. |
-| SBOM | No SBOM artifact is produced | **Gap:** add `cargo metadata`/CycloneDX or equivalent SBOM generation and publication during release qualification. |
+| Release build | `release.yml` builds `x86_64-unknown-linux-gnu` with pinned Rust `1.87.0`, `--locked`, and `Cargo.lock`; smoke-tests `--help` | Pinned toolchain/lockfile plus path remapping and deterministic archive controls; see the Reproducible builds row for the qualified scope and remaining gap. |
+| Reproducible builds | Release build sets `SOURCE_DATE_EPOCH`, remaps source/Cargo paths with `--remap-path-prefix`, creates a deterministic gzip/tar archive, and `scripts/verify-reproducible-release.sh` verifies two independent builds in the pinned Nix environment | **Partially qualified:** local same-environment double-build produced byte-identical binary, archive, and SBOM. **Remaining gap:** the GitHub runner image is not digest-pinned and the same double-build comparison is not yet run remotely. |
+| Checksums | `sha256sum` files are published for the archive and SBOM | Checksum files remain **unsigned**; the release workflow now configures GitHub artifact build-provenance attestation (`actions/attest-build-provenance@v2`), which requires a remote workflow run to qualify. |
+| SBOM | `scripts/generate-sbom.py` emits deterministic CycloneDX 1.5 JSON from `cargo metadata --locked`; release workflow publishes `.cdx.json` and its checksum | Local SBOM generation and validation pass (`check-release-qualification.py --sbom`); remote release workflow publication is not yet exercised. |
 | aarch64 | Dev shell definition and observer architecture tables exist | **Refused / not qualified:** missing target installation, CI matrix job, release artifact, and VM evidence. |
 | musl/static binary | None | **Refused / not qualified:** no toolchain, artifact, or VM evidence; dynamic glibc release stays the only shipped binary. |
 | Release metadata | `scripts/check-release-metadata.py` and pre-push guard enforce version bump and non-empty changelog entry | Working; must stay green for every release. |
@@ -50,7 +50,9 @@ A release is qualified only when every applicable item has evidence:
 - [ ] `bash scripts/ci.sh` passes all 8 gates (fmt, clippy `-D warnings`, workspace/all-feature tests, source-size ceiling, Nix single-source, cargo-deny, secret scan, CI single-source).
 - [ ] `.github/workflows/release.yml` builds `x86_64-unknown-linux-gnu` with `--locked --release` and the pinned Rust toolchain.
 - [ ] Release archive contains `sysdhardener`, `README.md`, and `LICENSE`; `sysdhardener --help` succeeds from the extracted archive.
-- [ ] `sha256sum --check` passes; checksum/signature/SBOM gaps are explicitly recorded until signed attestations and SBOMs are implemented.
+- [ ] `sha256sum --check` passes for the archive and SBOM; unsigned checksum and remote provenance-attestation qualification gaps are explicitly recorded.
+- [ ] `scripts/verify-reproducible-release.sh` passes (same-environment binary, archive, and SBOM byte equality); GitHub runner digest pinning remains tracked as a gap.
+- [ ] `python3 scripts/check-release-qualification.py --target x86_64-unknown-linux-gnu --artifact <tarball> --sbom <cdx.json>` passes.
 - [ ] Behavioral VM matrices pass for the release scope: socket families (`vm-behavior-matrix.sh`), kernel/path/device restrictions (`vm-restrictions-matrix.sh`), process/memory/IPC restrictions (`vm-process-restrictions-matrix.sh`), endpoint/filesystem-type restrictions (`vm-endpoint-fstype-matrix.sh`), and the gated seccomp prototype evaluation (`vm-seccomp-prototype-eval.sh`).
 - [ ] `docs/directive-coverage.md` matches the emitted directives and keeps `SystemCallFilter=` deferred/experimental-only.
 - [ ] No new target is advertised without target installation, CI build, release artifact, and VM evidence.

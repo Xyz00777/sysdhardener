@@ -6,6 +6,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-main
@@ -72,7 +74,12 @@ jobs:
 
       - name: Build Linux x86-64 executable
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
-        run: cargo build --locked --release --target x86_64-unknown-linux-gnu -p sysdhardener-cli --bin sysdhardener
+        env:
+          SOURCE_DATE_EPOCH: "315532800"
+        run: |
+          set -euo pipefail
+          export RUSTFLAGS="--remap-path-prefix=${GITHUB_WORKSPACE}=/build/source --remap-path-prefix=${HOME}/.cargo=/build/cargo"
+          cargo build --locked --release --target x86_64-unknown-linux-gnu -p sysdhardener-cli --bin sysdhardener
 
       - name: Smoke-test executable
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
@@ -82,13 +89,16 @@ jobs:
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          SOURCE_DATE_EPOCH: "315532800"
         run: |
           set -euo pipefail
           mkdir release-assets
           cp target/x86_64-unknown-linux-gnu/release/sysdhardener release-assets/
           cp README.md LICENSE release-assets/
-          tar -C release-assets -czf "sysdhardener-linux-x86_64.tar.gz" sysdhardener README.md LICENSE
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner -C release-assets -cf - sysdhardener README.md LICENSE | gzip -n > "sysdhardener-linux-x86_64.tar.gz"
           sha256sum sysdhardener-linux-x86_64.tar.gz > sysdhardener-linux-x86_64.tar.gz.sha256
+          python3 scripts/generate-sbom.py > sysdhardener-linux-x86_64.cdx.json
+          sha256sum sysdhardener-linux-x86_64.cdx.json > sysdhardener-linux-x86_64.cdx.json.sha256
           python3 - "$TAG" <<'PY'
           import os
           import sys
@@ -111,9 +121,15 @@ jobs:
           )
           PY
 
+      - name: Attest release build provenance
+        if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: sysdhardener-linux-x86_64.tar.gz
+
       - name: Publish GitHub Release
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-        run: gh release create "$TAG" sysdhardener-linux-x86_64.tar.gz sysdhardener-linux-x86_64.tar.gz.sha256 --title "$TAG" --notes-file release-notes.md
+        run: gh release create "$TAG" sysdhardener-linux-x86_64.tar.gz sysdhardener-linux-x86_64.tar.gz.sha256 sysdhardener-linux-x86_64.cdx.json sysdhardener-linux-x86_64.cdx.json.sha256 --title "$TAG" --notes-file release-notes.md

@@ -1,7 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0]
 
+- Prepare 0.10.0 release metadata and packaging: deterministic/reproducible archive controls with path remapping, CycloneDX SBOM generation and publication, GitHub build-provenance attestation workflow step, and release qualification artifact/SBOM checks.
 - Add release support matrix, release-qualification checklist, and explicit refusal policy (`docs/release-support.md`, `scripts/check-release-qualification.py`); document reproducible-build, signed-checksum, SBOM, aarch64, and musl gaps without making a `1.0` or unqualified platform claim.
 - Add a gated experimental seccomp evaluation prototype (`seccomp-experimental` feature): architecture-validated allow-list/deny-list comparison, systemd syscall-group validation, argument-sensitive filter requirements, explicit failure policy, and fail-closed refusals for partial/single-window/incomplete evidence; never wired into production output.
 - Add `docs/seccomp-evaluation.md` comparative design and a disposable-VM controlled-service evaluation script; `SystemCallFilter=` remains unimplemented/deferred research.

@@ -218,7 +218,7 @@ tar -xzf sysdhardener-linux-x86_64.tar.gz
 ./sysdhardener --help
 ```
 
-The archive contains the executable, this README, and the MIT license. The binary is dynamically linked and requires glibc 2.35 or newer; a statically linked musl build is not provided. `aarch64` and `musl` targets are not qualified; see [`docs/release-support.md`](docs/release-support.md) for the support matrix, packaging gaps, release-qualification checklist, and explicit refusal policy.
+The archive contains the executable, this README, and the MIT license. The binary is dynamically linked and requires glibc 2.35 or newer; a statically linked musl build is not provided. Releases also publish a CycloneDX SBOM with checksum and a GitHub build-provenance attestation. `aarch64` and `musl` targets are not qualified; see [`docs/release-support.md`](docs/release-support.md) for the support matrix, packaging gaps, release-qualification checklist, and explicit refusal policy.
 
 ### Development Environment (Nix & direnv)
 

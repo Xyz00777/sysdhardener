@@ -176,6 +176,23 @@ impl DetailedEntry {
                     || bytes_equal(directive, b"AmbientCapabilities")
                 {
                     "Run the expected workload in a test unit and confirm required privileged operations still succeed."
+                } else if bytes_equal(directive, b"ProtectKernelModules")
+                    || bytes_equal(directive, b"ProtectKernelLogs")
+                    || bytes_equal(directive, b"ProtectClock")
+                    || bytes_equal(directive, b"ProtectHostname")
+                {
+                    "Run the expected workload in a test unit and confirm kernel, clock, log, and hostname operations still behave as required."
+                } else if bytes_equal(directive, b"PrivateTmp")
+                    || bytes_equal(directive, b"PrivateDevices")
+                    || bytes_equal(directive, b"ProtectKernelTunables")
+                    || bytes_equal(directive, b"ProtectProc")
+                    || bytes_equal(directive, b"ProcSubset")
+                    || bytes_equal(directive, b"ReadOnlyPaths")
+                    || bytes_equal(directive, b"UMask")
+                    || bytes_equal(directive, b"DeviceAllow")
+                    || bytes_equal(directive, b"DevicePolicy")
+                {
+                    "Run the expected workload in a test unit and confirm required paths, devices, /proc, /sys, and file creation modes still work."
                 } else {
                     "Run the expected workload in a test unit and confirm the candidate does not prevent required behavior."
                 }

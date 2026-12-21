@@ -122,7 +122,7 @@ ReadWritePaths=/var/log/my-service /var/lib/my-service
 ### 2. `findings.txt` (Detailed Audit Report)
 A human-readable record listing every proposed directive alongside observed syscall counts, risk levels, and justifications:
 - Identifies whether capabilities were actively exercised or absent.
-- Explains filesystem path clustering used to form `ReadWritePaths=`.
+- Explains filesystem path clustering used to form `ReadWritePaths=` and `ReadOnlyPaths=`, plus observed proc/sys/device/umask evidence.
 - Notes host compatibility support based on the active systemd version.
 
 ### 3. `report.json` (Optional Machine Envelope)
@@ -135,7 +135,7 @@ When `--json <PATH>` is specified, writes the versioned report envelope (see [`d
 Understanding what `sysdhardener` is-and is not-capable of is essential for proper evaluation and use:
 
 ### Capabilities (In Scope)
-- **Derived Directives:** Derives `RestrictAddressFamilies=`, `CapabilityBoundingSet=`, `AmbientCapabilities=`, `ProtectSystem=`, `ProtectHome=`, `ProtectControlGroups=`, and prefix-clustered `ReadWritePaths=`.
+- **Derived Directives:** Derives `RestrictAddressFamilies=`, `CapabilityBoundingSet=`, `AmbientCapabilities=`, `ProtectSystem=`, `ProtectHome=`, `ProtectControlGroups=`, `ReadWritePaths=`, `ReadOnlyPaths=`, `UMask=`, `PrivateTmp=`, `PrivateDevices=`, `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`, `ProtectHostname=`, `ProtectKernelTunables=`, `ProtectProc=`, `ProcSubset=`, `DeviceAllow=`, and `DevicePolicy=` (device directives require captured device identity).
 - **Dynamic Host Version Gating:** Queries active `systemd --version` to omit unsupported directives on older hosts.
 - **Dual Transparency:** Emits both concise drop-in candidates (`hardening.conf`) and evidence audit records (`findings.txt`), plus optional machine envelopes (`report.json`).
 
@@ -150,6 +150,19 @@ Understanding what `sysdhardener` is-and is not-capable of is essential for prop
 | `ProtectHome=` | Implemented; actionable output gated |
 | `ProtectControlGroups=` | Implemented; actionable output gated |
 | `ReadWritePaths=` | Implemented; actionable output gated |
+| `ProtectKernelModules=` | Implemented; absence-gated |
+| `ProtectKernelLogs=` | Implemented; absence-gated |
+| `ProtectClock=` | Implemented; absence-gated |
+| `ProtectHostname=` | Implemented; absence-gated |
+| `PrivateTmp=` | Implemented; path-gated |
+| `PrivateDevices=` | Implemented; device/path-gated |
+| `ProtectKernelTunables=` | Implemented; path-gated |
+| `ProtectProc=` | Implemented; proc-gated |
+| `ProcSubset=` | Implemented; proc-gated |
+| `ReadOnlyPaths=` | Implemented; path-gated |
+| `UMask=` | Implemented; metadata-gated |
+| `DeviceAllow=` | Implemented; identity-gated |
+| `DevicePolicy=` | Implemented; identity-gated |
 
 See [`docs/directive-coverage.md`](docs/directive-coverage.md) for evidence
 requirements, systemd version constraints, planned directives, and directives
@@ -158,7 +171,7 @@ that are not safely derivable from syscall observation.
 ### Boundaries & Limitations (Out of Scope)
 - **Recommendation Engine Only:** The tool **never applies** hardening directly to running services or unit files. All settings are provisional and unverified candidates that require validation in staging before use.
 - **Dynamic Profiling Window:** Observation is strictly dynamic. Syscalls and file paths not exercised during profiling (e.g. error handlers, log rotations, failover routines, periodic maintenance) will not generate events. Absence of evidence is *provisional*, never mathematical proof of non-use.
-- **Directive Coverage:** The complete implemented, planned, deferred, and non-derivable directive matrix is in [`docs/directive-coverage.md`](docs/directive-coverage.md). Does **not** derive `SystemCallFilter=` (seccomp allow/block lists are deferred research), `MemoryDenyWriteExecute=`, `ProtectKernelTunables=`, `ProtectKernelModules=`, `PrivateTmp=`, `PrivateDevices=`, `ProtectClock=`, `RestrictNamespaces=`, or MAC/LSM policies (SELinux/AppArmor).
+- **Directive Coverage:** The complete implemented, planned, deferred, and non-derivable directive matrix is in [`docs/directive-coverage.md`](docs/directive-coverage.md). Does **not** derive `SystemCallFilter=` (seccomp allow/block lists are deferred research), `MemoryDenyWriteExecute=`, `RestrictNamespaces=`, `IPAddressAllow=`, `IPAddressDeny=`, `PrivateNetwork=`, `RestrictFileSystems=`, or MAC/LSM policies (SELinux/AppArmor).
 - **Filesystem Context & Path Placement:** With observed accepted accesses under `/home`, `/root`, or `/run/user`, the candidate is `ProtectHome=read-only` from systemd v214, not `yes`. A candidate write exception is the observed path's parent cluster, not its siblings. On known v214-v230 hosts, a home write has no supported `ReadWritePaths=` exception (available since v231), so `ProtectHome` is omitted rather than blocking that observed write; protection is consequently not provided for that home access. From v231, the read-only candidate is paired with the derived exception when it is safely scoped. In one fresh Ubuntu 26.04/systemd 259.5/Redis 8.0.5 disposable-QEMU run (2026-10-11), `/root/data` writes succeeded and `/root/.ssh` writes failed read-only under a transient unit using the generated candidate. This validates only that case; candidates remain provisional and require validation on the target system.
 - **Least-Privilege Observation:** `observe` needs no extra capability because it traces its own child, unless `--target-uid`/`--target-gid` explicitly changes the child identity (requires root). `attach` uses same-uid descendant permissions; `CAP_SYS_PTRACE` is only required for a process the caller cannot already trace. `bpf-observe` requires `CAP_BPF` and `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback. Missing capabilities produce a typed refusal naming the requirement. Attach never changes the target's credentials; observe changes them only for an explicit target identity request. Non-root observation remains permitted but reports degraded visibility.
 - **Kernel & Architecture Scope:** Runtime observation derives purely from syscalls. Complex arbitrary mount namespace re-binds and non-syscall LSM audits (e.g. SELinux/AppArmor) are **deferred** research areas.

@@ -22,9 +22,6 @@ const EMITTED_DIRECTIVES: &[&str] = &[
     "ProtectHome",
     "ProtectControlGroups",
     "ReadWritePaths",
-];
-
-const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "ProtectKernelModules",
     "ProtectKernelLogs",
     "ProtectClock",
@@ -38,6 +35,9 @@ const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "UMask",
     "DeviceAllow",
     "DevicePolicy",
+];
+
+const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "RestrictNamespaces",
     "RestrictRealtime",
     "RestrictSUIDSGID",

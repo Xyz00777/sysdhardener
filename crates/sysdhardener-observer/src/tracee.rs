@@ -26,7 +26,7 @@ pub(super) struct PendingSyscall {
     pub(super) family: Option<AddressFamily>,
     pub(super) socket_type: Option<u64>,
     pub(super) sockaddr_addr: Option<u64>,
-    pub(super) fs_info: Option<(String, bool)>,
+    pub(super) fs_info: Option<crate::fs_trace::FsCapture>,
 }
 
 /// Per-tracee state: the pending syscall pair and the signal to

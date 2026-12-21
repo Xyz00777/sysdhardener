@@ -120,12 +120,18 @@ pub fn probe_host_systemd_version() -> Option<SystemdVersion> {
 #[must_use]
 pub fn directive_introduced_in(directive: &str) -> Option<u32> {
     match directive {
-        "CapabilityBoundingSet" => Some(1),
+        "CapabilityBoundingSet" | "PrivateTmp" => Some(1),
         "AmbientCapabilities" => Some(229),
         "RestrictAddressFamilies" => Some(211),
         "ProtectSystem" | "ProtectHome" => Some(214),
-        "ProtectControlGroups" => Some(232),
-        "ReadWritePaths" => Some(231),
+        "ProtectControlGroups" | "ProtectKernelModules" | "ProtectKernelTunables" => Some(232),
+        "ReadWritePaths" | "ReadOnlyPaths" | "UMask" => Some(231),
+        "ProtectKernelLogs" => Some(244),
+        "ProtectClock" => Some(245),
+        "ProtectHostname" => Some(242),
+        "PrivateDevices" => Some(209),
+        "ProtectProc" | "ProcSubset" => Some(247),
+        "DeviceAllow" | "DevicePolicy" => Some(208),
         _ => None,
     }
 }

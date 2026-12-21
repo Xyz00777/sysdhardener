@@ -1,0 +1,60 @@
+//! Derived kernel and filesystem restriction findings for one analysis run.
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible helper is private to the core analysis module"
+)]
+
+use crate::finding::Finding;
+use crate::fixture::Fixture;
+use crate::observed_event::ObservedEvent;
+use crate::ports::Capability;
+use crate::recommendation::EventLoss;
+use crate::systemd_version::{SystemdVersion, compatibility_for, directive_introduced_in};
+
+pub(crate) struct RestrictionOutcome {
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) has_kernel_restriction: bool,
+    pub(crate) has_filesystem_evidence: bool,
+}
+
+fn gate_for_host(findings: &mut [Finding], host: Option<SystemdVersion>) {
+    for finding in findings {
+        finding.systemd_compatibility =
+            compatibility_for(host, directive_introduced_in(finding.directive()));
+    }
+}
+
+pub(crate) fn derive_restrictions(
+    fixture: &Fixture,
+    capability_events: &[ObservedEvent],
+    visibility: Capability,
+    coverage: crate::fixture::CoverageQuality,
+    event_loss: EventLoss,
+    host: Option<SystemdVersion>,
+) -> RestrictionOutcome {
+    let mut kernel_findings = crate::kernel_restrictions::derive_kernel_restrictions(
+        capability_events,
+        visibility,
+        coverage,
+        event_loss,
+        host,
+    );
+    gate_for_host(&mut kernel_findings, host);
+    let has_kernel_restriction = !kernel_findings.is_empty();
+    let mut findings = kernel_findings;
+
+    let fs_agg = crate::filesystem::FsAggregator::from_events(fixture.events());
+    let has_filesystem_evidence = !fs_agg.events().is_empty();
+    if has_filesystem_evidence {
+        let mut fs_findings = crate::filesystem::derive_filesystem_findings_with_loss(
+            &fs_agg, visibility, coverage, event_loss, host,
+        );
+        gate_for_host(&mut fs_findings, host);
+        findings.extend(fs_findings);
+    }
+    RestrictionOutcome {
+        findings,
+        has_kernel_restriction,
+        has_filesystem_evidence,
+    }
+}

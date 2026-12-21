@@ -44,6 +44,23 @@ fn observer_captures_filesystem_reads_and_writes() {
     });
     assert!(has_unlink, "observer must capture unlink of temporary file");
 
+    let device_event = events
+        .iter()
+        .find(|e| e.args().contains("path=/dev/null"))
+        .expect("observer must capture /dev/null access");
+    assert!(
+        device_event.args().contains("dev_kind=char")
+            && device_event.args().contains("dev_major=1")
+            && device_event.args().contains("dev_minor=3"),
+        "observer must capture device identity metadata: {}",
+        device_event.args()
+    );
+    assert!(
+        device_event.args().contains("umask="),
+        "observer must capture process umask metadata: {}",
+        device_event.args()
+    );
+
     // Run through analysis engine
     let fixture = Fixture::from_events(events);
     let summary = run_analysis_from_fixture(
@@ -72,5 +89,13 @@ fn observer_captures_filesystem_reads_and_writes() {
     assert!(
         directives.contains(&"ProtectControlGroups"),
         "Must contain ProtectControlGroups"
+    );
+    assert!(
+        directives.contains(&"DevicePolicy"),
+        "Must contain DevicePolicy; findings: {directives:?}"
+    );
+    assert!(
+        directives.contains(&"DeviceAllow"),
+        "Must contain DeviceAllow; findings: {directives:?}"
     );
 }

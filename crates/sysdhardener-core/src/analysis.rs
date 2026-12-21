@@ -233,24 +233,20 @@ pub fn run_analysis_from_fixture_with_context(
         findings.push(capability_finding.clone());
         findings.push(ambient_finding.clone());
     }
-    let fs_agg = crate::filesystem::FsAggregator::from_events(fixture.events());
-    if !fs_agg.events().is_empty() {
-        for mut f in crate::filesystem::derive_filesystem_findings_with_loss(
-            &fs_agg,
-            visibility,
-            finding.coverage(),
-            finding.event_loss(),
-            host,
-        ) {
-            gate(&mut f);
-            findings.push(f);
-        }
-    }
+    let restrictions = crate::analysis_restrictions::derive_restrictions(
+        fixture,
+        &capability_events,
+        visibility,
+        finding.coverage(),
+        finding.event_loss(),
+        host,
+    );
+    findings.extend(restrictions.findings);
     let actionability = assess_evidence(
         fixture,
         &finding,
-        !capability_events.is_empty(),
-        !fs_agg.events().is_empty(),
+        !capability_events.is_empty() || restrictions.has_kernel_restriction,
+        restrictions.has_filesystem_evidence,
         &context,
     );
     apply_actionability(

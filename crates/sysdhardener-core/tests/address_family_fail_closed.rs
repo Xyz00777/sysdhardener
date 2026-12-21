@@ -127,12 +127,16 @@ fn unknown_family_only_fixture_is_preserved_without_processing_failure() {
     let summary = analyze_complete(events, EvidenceContext::fixture());
 
     assert!(!summary.actionability.is_actionable());
-    assert_eq!(summary.findings.len(), 1);
+    let address_finding = summary
+        .findings
+        .iter()
+        .find(|finding| finding.directive() == "RestrictAddressFamilies")
+        .expect("address-family finding is preserved");
     assert_eq!(
-        summary.finding.observed_families(),
+        address_finding.observed_families(),
         &[AddressFamily::Other("vsock")]
     );
-    assert!(summary.finding.recommended_families().is_empty());
+    assert!(address_finding.recommended_families().is_empty());
     assert!(
         summary
             .concise

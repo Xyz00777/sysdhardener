@@ -53,9 +53,21 @@ fn complete_fixture_is_actionable_and_records_evidence_metadata() {
     assert!(summary.finding.evidence_sufficient());
     assert_eq!(
         summary.concise.lines().len(),
-        3,
-        "complete fixture must keep warning + [Service] + setting line"
+        7,
+        "complete fixture must keep warning + [Service] + address + four kernel restrictions"
     );
+    for expected in [
+        "ProtectKernelModules=yes",
+        "ProtectKernelLogs=yes",
+        "ProtectClock=yes",
+        "ProtectHostname=yes",
+    ] {
+        assert!(
+            summary.concise.lines().iter().any(|line| line == expected),
+            "complete fixture must emit {expected}: {:?}",
+            summary.concise.lines()
+        );
+    }
 
     let entry = summary
         .detailed

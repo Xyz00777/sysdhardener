@@ -5,6 +5,8 @@
     reason = "pub(super) markers document the helper module's crate-local intent"
 )]
 
+pub(super) use crate::fs_meta::FsCapture;
+
 pub(super) const fn is_write_flags(flags: u64) -> bool {
     let acc = flags & 3;
     acc == libc::O_WRONLY as u64
@@ -150,8 +152,16 @@ pub(super) fn resolve_path(pid: libc::pid_t, dirfd: i64, raw_path: &str) -> Stri
 pub(super) fn capture_fs_entry(
     pid: libc::pid_t,
     regs: &crate::arch::SyscallRegs,
-) -> Option<(String, bool)> {
-    crate::arch::capture_fs_args(pid, regs)
+) -> Option<FsCapture> {
+    let (path, is_write) = crate::arch::capture_fs_args(pid, regs)?;
+    let device = crate::fs_meta::stat_device(&path);
+    let umask = crate::fs_meta::read_umask(pid);
+    Some(FsCapture {
+        path,
+        is_write,
+        umask,
+        device,
+    })
 }
 
 pub(super) fn clean_procfs_path(path: &std::path::Path) -> std::path::PathBuf {

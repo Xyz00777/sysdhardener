@@ -17,6 +17,7 @@
 
 use sysdhardener_core::AddressFamily;
 use sysdhardener_core::ObservedEvent;
+use sysdhardener_core::{FixtureTimestamp, SourceId};
 
 use crate::decode::decode_syscall_indexed_fs;
 use crate::fs_trace::capture_fs_entry;
@@ -81,8 +82,11 @@ pub(super) fn handle_exit(
         });
         let now_ms: i64 = now_unix_ms();
         let cgroup: Option<String> = read_tracee_cgroup(pid);
-        let fs_ref = pending.fs_info.as_ref().map(|(p, w)| (p.as_str(), *w));
-        return Some(decode_syscall_indexed_fs(
+        let fs_ref = pending
+            .fs_info
+            .as_ref()
+            .map(|capture| (capture.path.as_str(), capture.is_write));
+        let event = decode_syscall_indexed_fs(
             pending.syscall,
             family,
             retval,
@@ -92,9 +96,31 @@ pub(super) fn handle_exit(
             cgroup,
             index,
             fs_ref,
-        ));
+        );
+        let suffix = pending
+            .fs_info
+            .as_ref()
+            .map_or_else(String::new, crate::fs_trace::FsCapture::metadata_suffix);
+        if suffix.is_empty() {
+            return Some(event);
+        }
+        return Some(with_appended_args(&event, &suffix));
     }
     None
+}
+
+fn with_appended_args(event: &ObservedEvent, suffix: &str) -> ObservedEvent {
+    let args = format!("{}{suffix}", event.args());
+    ObservedEvent::new_with_pid_cgroup(
+        SourceId::clone(event.source_id()),
+        event.event_id().to_owned(),
+        FixtureTimestamp::from_raw_checked(event.timestamp_unix_ms()),
+        event.address_family(),
+        event.outcome(),
+        args,
+        event.pid(),
+        event.cgroup().map(ToOwned::to_owned),
+    )
 }
 
 /// Read the register file of a stopped traced child.

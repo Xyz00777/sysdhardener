@@ -21,6 +21,19 @@ supports the directive.
 | `ProtectHome=` | Implemented; actionable output gated | Observed reads/writes under `/home`, `/root`, or `/run/user`; complete filesystem evidence. | v214+ (read-only), v231+ for `ReadWritePaths=` exceptions | Home writes on older hosts omit protection rather than blocking observed writes. |
 | `ProtectControlGroups=` | Implemented; actionable output gated | Observed cgroup filesystem writes; complete filesystem evidence. | v232+ | Omitted when writable cgroup files are observed. |
 | `ReadWritePaths=` | Implemented; actionable output gated | Prefix-clustered observed write paths; complete filesystem evidence. | v231+ | Emitted as an exception paired with filesystem isolation when safely scoped. |
+| `ProtectKernelModules=` | Implemented; absence-gated | No active `init_module`/`finit_module`/`delete_module` event and complete coverage with no loss. | v232+ | Failed attempts do not suppress the candidate; unrelated network/filesystem activity is never used. |
+| `ProtectKernelLogs=` | Implemented; absence-gated | No active `syslog`/`klogctl` event and complete coverage with no loss. | v244+ | |
+| `ProtectClock=` | Implemented; absence-gated | No active `settimeofday`/`clock_settime`/`adjtimex`/`clock_adjtime` event and complete coverage with no loss. | v245+ | |
+| `ProtectHostname=` | Implemented; absence-gated | No active `sethostname`/`setdomainname` event and complete coverage with no loss. | v242+ | |
+| `PrivateTmp=` | Implemented; path-gated | No `/tmp` or `/var/tmp` access in the observed filesystem window. | v1+ | Suppressed when the workload accesses shared temporary paths. |
+| `PrivateDevices=` | Implemented; device/path-gated | No `/dev` path or captured device-node access. | v209+ | Suppressed when a device node is observed. |
+| `ProtectKernelTunables=` | Implemented; path-gated | No write under `/sys` or `/proc/sys` (and related proc tunables), and no access to `/proc/kallsyms` or `/proc/kcore`. | v232+ | |
+| `ProtectProc=` | Implemented; proc-gated | No observed access to another process's `/proc/<pid>` entry. | v247+ | Values: `invisible`. |
+| `ProcSubset=` | Implemented; proc-gated | No observed access to non-PID `/proc` entries (for example `/proc/cpuinfo`). | v247+ | Values: `pid`. |
+| `ReadOnlyPaths=` | Implemented; path-gated | Read-only path clusters observed without overlapping write paths, excluding `/proc`, `/sys`, `/dev`, `/tmp`, `/var/tmp`, and home/root/user paths. | v231+ | |
+| `UMask=` | Implemented; metadata-gated | A single consistent observed process umask from filesystem events. | v231+ | Conflicting or absent umask metadata suppresses the candidate. |
+| `DeviceAllow=` | Implemented; identity-gated | Observed device-node path with captured character/block kind, major, and minor identity. | v208+ | Never inferred from a path string alone; emits `<path> r` or `<path> rw`. |
+| `DevicePolicy=` | Implemented; identity-gated | At least one observed device node with captured identity and no path-only `/dev` evidence missing identity. | v208+ | Emits `closed` alongside the observed `DeviceAllow=` entries. |
 
 ## Planned directives (not yet implemented)
 
@@ -30,9 +43,6 @@ into the implemented table.
 
 | Directive group | Status | Required additional evidence | Version constraint |
 | --- | --- | --- | --- |
-| `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`, `ProtectHostname=` | Not implemented | Module, kernel-log, clock, and hostname syscall evidence. | Gate to be added with implementation; no emitted directive today. |
-| `PrivateTmp=`, `PrivateDevices=`, `ProtectKernelTunables=`, `ProtectProc=`, `ProcSubset=`, `ReadOnlyPaths=`, `UMask=` | Not implemented | Path, device-node, `/proc`, `/sys`, and file-creation evidence. | Gate to be added with implementation; no emitted directive today. |
-| `DeviceAllow=`, `DevicePolicy=` | Not implemented | Device-node identity, major/minor access, and ioctl evidence. | Gate to be added with implementation; no emitted directive today. |
 | `RestrictNamespaces=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `PrivateIPC=`, `RemoveIPC=`, `PrivateUsers=` | Not implemented | Namespace, scheduling, privilege-bit, personality, memory-mapping, and IPC syscall-argument evidence. | Gate to be added with implementation; no emitted directive today. |
 | `IPAddressAllow=`, `IPAddressDeny=`, `PrivateNetwork=`, `RestrictFileSystems=` | Not implemented | Reliable sockaddr endpoint and filesystem-type metadata. | Gate to be added with implementation; no emitted directive today. |
 | `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Not implemented; deferred research | Complete syscall map, architecture handling, argument-sensitive filtering, and safe seccomp derivation. | Deferred; no production output until VM compatibility is proven. |

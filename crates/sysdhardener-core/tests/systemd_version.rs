@@ -115,6 +115,19 @@ fn known_directives_have_introduced_versions() {
         directive_introduced_in("RestrictAddressFamilies"),
         Some(211)
     );
+    assert_eq!(directive_introduced_in("ProtectKernelModules"), Some(232));
+    assert_eq!(directive_introduced_in("ProtectKernelLogs"), Some(244));
+    assert_eq!(directive_introduced_in("ProtectClock"), Some(245));
+    assert_eq!(directive_introduced_in("ProtectHostname"), Some(242));
+    assert_eq!(directive_introduced_in("PrivateTmp"), Some(1));
+    assert_eq!(directive_introduced_in("PrivateDevices"), Some(209));
+    assert_eq!(directive_introduced_in("ProtectKernelTunables"), Some(232));
+    assert_eq!(directive_introduced_in("ProtectProc"), Some(247));
+    assert_eq!(directive_introduced_in("ProcSubset"), Some(247));
+    assert_eq!(directive_introduced_in("ReadOnlyPaths"), Some(231));
+    assert_eq!(directive_introduced_in("UMask"), Some(231));
+    assert_eq!(directive_introduced_in("DeviceAllow"), Some(208));
+    assert_eq!(directive_introduced_in("DevicePolicy"), Some(208));
     assert_eq!(directive_introduced_in("UnknownDirective"), None);
 }
 

@@ -1,0 +1,28 @@
+{
+    "schema_version": 2,
+    "fixture_id": "kernel-restrictions",
+    "first_timestamp_unix_ms": 1700000000000,
+    "last_timestamp_unix_ms": 1700000001000,
+    "coverage": "complete",
+    "seen_events": 2,
+    "dropped_events": 0,
+    "truncated": false,
+    "events": [
+        {
+            "source_id": "SRC-12",
+            "event_id": "evt-001",
+            "timestamp_unix_ms": 1700000000000,
+            "address_family": "capability",
+            "outcome": "success",
+            "args": "sethostname family=capability ret=0"
+        },
+        {
+            "source_id": "SRC-12",
+            "event_id": "evt-002",
+            "timestamp_unix_ms": 1700000001000,
+            "address_family": "capability",
+            "outcome": "error",
+            "args": "init_module family=capability ret=-1"
+        }
+    ]
+}

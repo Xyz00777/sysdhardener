@@ -72,6 +72,23 @@ systemd `259.9-0ubuntu0.1`, Redis `8.0.5`, and Python `3.14.4`. This qualifies
 socket-family behavior on one kernel/systemd pair, not filesystem or capability
 enforcement, other host versions, or completeness of a captured workload.
 
+## Kernel/path/device restriction behavioral matrix
+
+`scripts/vm-restrictions-matrix.sh --disposable-vm <binary>` validates the
+kernel, clock, hostname, path, device, proc, umask, and read-only candidates on
+a disposable systemd VM. It generates a drop-in from a complete fixture,
+checks it with `systemd-analyze verify`, runs baseline and protected transient
+units, and asserts both that baseline operations succeed and that the
+protected unit blocks or isolates them.
+
+On 2026-12-21 in the Ubuntu 26.04 reference VM (kernel `7.0.0-44-generic`,
+systemd `259.9-0ubuntu0.1`) all 22 checks passed: sethostname, clock_settime,
+syslog(2), init_module, `/proc/sys` writes, `/dev/kmsg` visibility, `/etc/app`
+write protection, UMask mode `0666` -> `0644`, private `/tmp`/`/var/tmp`,
+`/proc/cpuinfo` hiding (`ProcSubset=pid`), `/proc/1/status` hiding
+(`ProtectProc=invisible`), and `/proc/self/status` remaining readable. This
+validates one kernel/systemd pair; candidates remain provisional.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

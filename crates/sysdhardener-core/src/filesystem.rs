@@ -11,113 +11,15 @@ use crate::fixture::{CoverageQuality, EventOutcome};
 use crate::fs_cluster::{cluster_write_paths, touches};
 use crate::recommendation::EventLoss;
 
-/// An observed filesystem access event.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FsAccessEvent {
-    path: String,
-    is_write: bool,
-    outcome: EventOutcome,
-}
-
-impl FsAccessEvent {
-    /// Construct a new filesystem access event.
-    #[must_use]
-    pub fn new(path: impl Into<String>, is_write: bool, outcome: EventOutcome) -> Self {
-        Self {
-            path: crate::path_norm::normalize_path_str(&path.into()),
-            is_write,
-            outcome,
-        }
-    }
-
-    /// The accessed filesystem path.
-    #[must_use]
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-
-    /// Whether this access was a write operation.
-    #[must_use]
-    pub const fn is_write(&self) -> bool {
-        self.is_write
-    }
-
-    /// The outcome of the access syscall.
-    #[must_use]
-    pub const fn outcome(&self) -> EventOutcome {
-        self.outcome
-    }
-}
-
-/// Aggregator of filesystem access events observed during trace.
-#[derive(Debug, Clone, Default)]
-pub struct FsAggregator {
-    events: Vec<FsAccessEvent>,
-}
-
-impl FsAggregator {
-    /// Construct a new empty aggregator.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Record an observed access event.
-    pub fn record(&mut self, event: FsAccessEvent) {
-        self.events.push(event);
-    }
-
-    /// Slice of all recorded events.
-    #[must_use]
-    pub fn events(&self) -> &[FsAccessEvent] {
-        &self.events
-    }
-
-    /// Build an aggregator from observed events by extracting filesystem evidence.
-    #[must_use]
-    pub fn from_events(events: &[crate::ObservedEvent]) -> Self {
-        let mut agg = Self::new();
-        for event in events {
-            if let Some(fs_event) = parse_fs_event(event) {
-                agg.record(fs_event);
-            }
-        }
-        agg
-    }
-}
-
-fn parse_fs_event(event: &crate::ObservedEvent) -> Option<FsAccessEvent> {
-    let args = event.args();
-    let path_start = if args.starts_with("path=") {
-        Some(0)
-    } else {
-        args.find(" path=").map(|i| i + 1)
-    }?;
-    let after_path = args.get(path_start + 5..)?;
-    let (path_str, is_write) = after_path.rfind(" write=").map_or_else(
-        || {
-            (
-                after_path.split_whitespace().next().unwrap_or(after_path),
-                false,
-            )
-        },
-        |write_idx| {
-            let p = after_path.get(..write_idx).unwrap_or(after_path);
-            let w = after_path
-                .get(write_idx + 7..)
-                .is_some_and(|s| s.starts_with("true"));
-            (p, w)
-        },
-    );
-    if path_str.is_empty() {
-        return None;
-    }
-    Some(FsAccessEvent::new(path_str, is_write, event.outcome()))
-}
+pub use crate::filesystem_event::{DeviceIdentity, DeviceKind, FsAccessEvent, FsAggregator};
 
 /// Derive provisional filesystem hardening recommendations from observed accesses,
 /// taking into account event loss and host systemd version when available.
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the filesystem derivation keeps all path directives in one ordered policy function"
+)]
 pub fn derive_filesystem_findings_with_loss(
     aggregator: &FsAggregator,
     capability: Capability,
@@ -229,6 +131,14 @@ pub fn derive_filesystem_findings_with_loss(
         ));
     }
 
+    findings.extend(
+        crate::filesystem_extended::derive_extended_filesystem_findings(
+            aggregator,
+            effective_coverage,
+            event_loss,
+            host,
+        ),
+    );
     findings
 }
 

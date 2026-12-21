@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`, and `ProtectHostname=` candidates derived from their corresponding capability syscalls, with per-directive systemd version gates and complete-coverage absence gating.
+- Add path/device restrictions: `PrivateTmp=`, `PrivateDevices=`, `ProtectKernelTunables=`, `ProtectProc=`, `ProcSubset=`, `ReadOnlyPaths=`, `UMask=`, and identity-gated `DeviceAllow=`/`DevicePolicy=` candidates; observer captures device major/minor/kind and process umask metadata.
+- Add a disposable-VM restriction behavior matrix covering baseline and protected workload checks for the new directives.
 - Add fail-closed address-family evidence handling: unknown families are preserved in observed evidence but withhold actionable output, and the cgroup/eBPF mode cannot emit an incomplete allowlist; undecodable eBPF frames count as dropped events.
 - Add existing process-tree attach discovery (dedicated service cgroup membership with `/proc` fallback), partial-coverage reporting, and full `PTRACE_INTERRUPT`/seize failure cleanup with bounded waits.
 - Add exit code `6` and inconclusive classification for nonzero/signaled/unknown targets, empty captures, event loss, and interrupted attach; detailed and JSON reports are preserved.

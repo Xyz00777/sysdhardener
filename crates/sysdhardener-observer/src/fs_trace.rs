@@ -156,11 +156,13 @@ pub(super) fn capture_fs_entry(
     let (path, is_write) = crate::arch::capture_fs_args(pid, regs)?;
     let device = crate::fs_meta::stat_device(&path);
     let umask = crate::fs_meta::read_umask(pid);
+    let fstype_magic = crate::fs_meta::read_fstype_magic(&path);
     Some(FsCapture {
         path,
         is_write,
         umask,
         device,
+        fstype_magic,
     })
 }
 

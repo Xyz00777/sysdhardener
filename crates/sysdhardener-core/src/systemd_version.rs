@@ -120,7 +120,7 @@ pub fn probe_host_systemd_version() -> Option<SystemdVersion> {
 #[must_use]
 pub fn directive_introduced_in(directive: &str) -> Option<u32> {
     match directive {
-        "CapabilityBoundingSet" | "PrivateTmp" => Some(1),
+        "CapabilityBoundingSet" | "PrivateTmp" | "PrivateNetwork" => Some(1),
         "AmbientCapabilities" => Some(229),
         "RestrictAddressFamilies" => Some(211),
         "ProtectSystem" | "ProtectHome" => Some(214),
@@ -141,8 +141,9 @@ pub fn directive_introduced_in(directive: &str) -> Option<u32> {
         "ProtectProc" | "ProcSubset" => Some(247),
         "DeviceAllow" | "DevicePolicy" => Some(208),
         "RestrictNamespaces" => Some(233),
-        "LockPersonality" => Some(235),
+        "LockPersonality" | "IPAddressAllow" | "IPAddressDeny" => Some(235),
         "PrivateIPC" => Some(248),
+        "RestrictFileSystems" => Some(250),
         _ => None,
     }
 }

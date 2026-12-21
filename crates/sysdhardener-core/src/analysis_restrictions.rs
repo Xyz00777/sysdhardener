@@ -52,6 +52,15 @@ pub(crate) fn derive_restrictions(
     gate_for_host(&mut process_findings, host);
     let has_process_restriction = !process_findings.is_empty();
     findings.extend(process_findings);
+    let mut network_findings = crate::network_restrictions::derive_network_restrictions(
+        fixture.events(),
+        visibility,
+        coverage,
+        event_loss,
+        host,
+    );
+    gate_for_host(&mut network_findings, host);
+    findings.extend(network_findings);
 
     let fs_agg = crate::filesystem::FsAggregator::from_events(fixture.events());
     let has_filesystem_evidence = !fs_agg.events().is_empty();
@@ -60,7 +69,15 @@ pub(crate) fn derive_restrictions(
             &fs_agg, visibility, coverage, event_loss, host,
         );
         gate_for_host(&mut fs_findings, host);
+        let has_restrict_fs = fs_findings
+            .iter()
+            .any(|finding| finding.directive() == "RestrictFileSystems");
         findings.extend(fs_findings);
+        if has_restrict_fs {
+            // systemd 259 fails to create its inner BPF map when
+            // RestrictFileSystems= is combined with PrivateUsers=yes.
+            findings.retain(|finding| finding.directive() != "PrivateUsers");
+        }
     }
     RestrictionOutcome {
         findings,

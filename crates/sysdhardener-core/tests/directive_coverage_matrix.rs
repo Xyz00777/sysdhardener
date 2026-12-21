@@ -43,13 +43,13 @@ const EMITTED_DIRECTIVES: &[&str] = &[
     "PrivateIPC",
     "RemoveIPC",
     "PrivateUsers",
-];
-
-const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "IPAddressAllow",
     "IPAddressDeny",
     "PrivateNetwork",
     "RestrictFileSystems",
+];
+
+const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "SystemCallFilter",
     "SystemCallArchitectures",
     "SystemCallErrorNumber",

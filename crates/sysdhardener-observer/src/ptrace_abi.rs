@@ -54,6 +54,10 @@ pub(super) fn capture_entry(pid: libc::pid_t, regs: &SyscallRegs) -> Option<Pend
         SyscallNumber::Capability(name) => {
             crate::restriction_args::capture_argument_suffix(pid, name, regs)
         }
+        SyscallNumber::Connect | SyscallNumber::Bind => {
+            crate::endpoint::endpoint_suffix(pid, regs.arg1())
+        }
+        SyscallNumber::SendTo => crate::endpoint::endpoint_suffix(pid, regs.arg4()),
         _ => String::new(),
     };
     Some(PendingSyscall {
@@ -108,7 +112,20 @@ pub(super) fn handle_exit(
             .fs_info
             .as_ref()
             .map_or_else(String::new, crate::fs_trace::FsCapture::metadata_suffix);
-        let suffix = format!("{fs_suffix}{}", pending.arg_suffix);
+        let socket_suffix = match pending.syscall {
+            SyscallNumber::Accept
+            | SyscallNumber::RecvFrom
+            | SyscallNumber::GetSockName
+            | SyscallNumber::GetPeerName
+                if retval >= 0 =>
+            {
+                pending.sockaddr_addr.map_or_else(String::new, |addr| {
+                    crate::endpoint::endpoint_suffix(pid, addr)
+                })
+            }
+            _ => String::new(),
+        };
+        let suffix = format!("{fs_suffix}{}{socket_suffix}", pending.arg_suffix);
         if suffix.is_empty() {
             return Some(event);
         }

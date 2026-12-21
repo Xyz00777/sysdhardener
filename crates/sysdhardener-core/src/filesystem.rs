@@ -139,6 +139,14 @@ pub fn derive_filesystem_findings_with_loss(
             host,
         ),
     );
+    findings.extend(
+        crate::filesystem_type_restriction::derive_restrict_file_systems(
+            aggregator,
+            effective_coverage,
+            event_loss,
+            host,
+        ),
+    );
     findings
 }
 

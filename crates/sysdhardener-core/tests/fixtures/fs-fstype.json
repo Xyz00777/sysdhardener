@@ -1,0 +1,14 @@
+{
+    "schema_version": 2,
+    "fixture_id": "fs-fstype",
+    "first_timestamp_unix_ms": 1700000000000,
+    "last_timestamp_unix_ms": 1700000002000,
+    "coverage": "complete",
+    "seen_events": 2,
+    "dropped_events": 0,
+    "truncated": false,
+    "events": [
+        {"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":1700000000000,"address_family":"fs","outcome":"success","args":"openat family=fs ret=3 path=/var/lib/app/data write=true fstype=0xef53"},
+        {"source_id":"SRC-12","event_id":"e2","timestamp_unix_ms":1700000001000,"address_family":"fs","outcome":"success","args":"openat family=fs ret=3 path=/tmp/app/cache write=true fstype=0x1021994"}
+    ]
+}

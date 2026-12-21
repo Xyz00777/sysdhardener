@@ -42,6 +42,10 @@ supports the directive.
 | `PrivateIPC=` | Implemented; usage-gated | No observed SysV/POSIX IPC syscall in the active window. | v248+ | |
 | `RemoveIPC=` | Implemented; usage-gated | No observed SysV/POSIX IPC syscall in the active window. | v232+ | |
 | `PrivateUsers=` | Implemented; argument/credential-gated | No credential-changing syscall or user-namespace flag/nstype observed; namespace arguments are parseable. | v232+ | Unknown namespace arguments fail closed. |
+| `IPAddressAllow=` | Implemented; endpoint-gated | Parsed IP endpoint tokens on every active `AF_INET`/`AF_INET6` socket operation; no wildcard/unknown endpoints. | v235+ | Value is the sorted observed IP allow-list; address-family evidence alone never produces endpoint policy. |
+| `IPAddressDeny=` | Implemented; endpoint-gated | Emitted as `any` alongside `IPAddressAllow=` when endpoint evidence is complete and non-wildcard. | v235+ | Unknown, missing, wildcard, or mismatched endpoints suppress both IP directives. |
+| `PrivateNetwork=` | Implemented; usage-gated | No active `AF_INET`/`AF_INET6`/`AF_NETLINK`/`AF_PACKET` event; unknown families suppress. | v1+ | `AF_UNIX`-only and capability/filesystem events retain the candidate. |
+| `RestrictFileSystems=` | Implemented; metadata-gated | Every active filesystem event carries captured `fstype` metadata mapped to a known filesystem type. | v250+ | Path-only or unknown filesystem-type metadata suppresses the candidate. When emitted, PrivateUsers= is withheld because systemd 259 fails BPF map creation when both are combined. |
 
 ## Planned directives (not yet implemented)
 
@@ -51,7 +55,6 @@ into the implemented table.
 
 | Directive group | Status | Required additional evidence | Version constraint |
 | --- | --- | --- | --- |
-| `IPAddressAllow=`, `IPAddressDeny=`, `PrivateNetwork=`, `RestrictFileSystems=` | Not implemented | Reliable sockaddr endpoint and filesystem-type metadata. | Gate to be added with implementation; no emitted directive today. |
 | `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Not implemented; deferred research | Complete syscall map, architecture handling, argument-sensitive filtering, and safe seccomp derivation. | Deferred; no production output until VM compatibility is proven. |
 
 ## Not safely derivable from syscall observation alone

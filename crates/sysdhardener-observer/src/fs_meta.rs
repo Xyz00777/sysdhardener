@@ -16,6 +16,7 @@ pub(super) struct FsCapture {
     pub(super) is_write: bool,
     pub(super) umask: Option<u32>,
     pub(super) device: Option<DeviceIdentity>,
+    pub(super) fstype_magic: Option<u64>,
 }
 
 impl FsCapture {
@@ -33,6 +34,9 @@ impl FsCapture {
                 device.major(),
                 device.minor()
             );
+        }
+        if let Some(magic) = self.fstype_magic {
+            let _ = write!(suffix, " fstype=0x{magic:x}");
         }
         suffix
     }
@@ -66,6 +70,29 @@ pub(super) fn stat_device(path: &str) -> Option<DeviceIdentity> {
     ))
 }
 
+fn statfs_magic(path: &str) -> Option<u64> {
+    fn call(path: &str) -> Option<u64> {
+        let c_path = std::ffi::CString::new(path).ok()?;
+        let mut buf: libc::statfs = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::statfs(c_path.as_ptr(), std::ptr::addr_of_mut!(buf)) };
+        if rc == 0 {
+            u64::try_from(buf.f_type).ok()
+        } else {
+            None
+        }
+    }
+    call(path).or_else(|| {
+        std::path::Path::new(path)
+            .parent()
+            .and_then(std::path::Path::to_str)
+            .and_then(call)
+    })
+}
+
+pub(super) fn read_fstype_magic(path: &str) -> Option<u64> {
+    statfs_magic(path)
+}
+
 pub(super) fn read_umask(pid: libc::pid_t) -> Option<u32> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     status.lines().find_map(|line| {
@@ -86,12 +113,18 @@ mod tests {
     }
 
     #[test]
+    fn statfs_magic_resolves_known_paths() {
+        assert!(statfs_magic("/proc/self/status").is_some() || statfs_magic("/tmp").is_some());
+    }
+
+    #[test]
     fn capture_metadata_suffix_encodes_umask_and_device() {
         let capture = FsCapture {
             path: "/dev/null".to_owned(),
             is_write: false,
             umask: Some(0o022),
             device: Some(DeviceIdentity::new(DeviceKind::Char, 1, 3)),
+            fstype_magic: None,
         };
         assert_eq!(
             capture.metadata_suffix(),

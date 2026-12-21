@@ -108,6 +108,25 @@ on this systemd build also blocks the personality query syscall, so the
 derivation treats query arguments as used/suppressed. This validates one
 kernel/systemd pair; candidates remain provisional.
 
+## Endpoint and filesystem-type restriction behavioral matrix
+
+`scripts/vm-endpoint-fstype-matrix.sh --disposable-vm <binary>` validates
+endpoint-based IP filtering, private network isolation, and filesystem-type
+restriction on a disposable systemd VM. It generates drop-ins from endpoint
+and filesystem-type fixtures, verifies them with `systemd-analyze verify`, and
+compares baseline and protected transient units.
+
+On 2026-12-21 in the Ubuntu 26.04 reference VM (kernel `7.0.0-44-generic`,
+systemd `259.9-0ubuntu0.1`) all 18 checks passed: `IPAddressAllow=127.0.0.1`
+allowed loopback 127.0.0.1 while `IPAddressDeny=any` blocked 127.0.0.2 and
+::1; `PrivateNetwork=yes` changed the network namespace and blocked the host
+service connection; `RestrictFileSystems=devtmpfs ext4 proc tmpfs` kept ext4,
+proc-self, and /dev/null readable while denying sysfs. The matrix also
+confirms the systemd 259 incompatibility between `PrivateUsers=yes` and
+`RestrictFileSystems=` (`bpf-restrict-fs` inner BPF map creation fails), so
+PrivateUsers is withheld when RestrictFileSystems is emitted. This validates
+one kernel/systemd pair; candidates remain provisional.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

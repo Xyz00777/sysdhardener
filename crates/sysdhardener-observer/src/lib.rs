@@ -42,6 +42,7 @@ mod attach_seize;
 mod attach_tree;
 mod capture;
 mod decode;
+mod endpoint;
 mod fs_meta;
 mod fs_trace;
 mod identity;

@@ -1,0 +1,15 @@
+{
+    "schema_version": 2,
+    "fixture_id": "network-endpoints",
+    "first_timestamp_unix_ms": 1700000000000,
+    "last_timestamp_unix_ms": 1700000002000,
+    "coverage": "complete",
+    "seen_events": 3,
+    "dropped_events": 0,
+    "truncated": false,
+    "events": [
+        {"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":1700000000000,"address_family":"inet","outcome":"success","args":"socket family=inet ret=3 type=stream"},
+        {"source_id":"SRC-12","event_id":"e2","timestamp_unix_ms":1700000001000,"address_family":"inet","outcome":"success","args":"connect family=inet ret=0 endpoint=203.0.113.10:443"},
+        {"source_id":"SRC-12","event_id":"e3","timestamp_unix_ms":1700000002000,"address_family":"inet","outcome":"success","args":"sendto family=inet ret=3 endpoint=198.51.100.7:53"}
+    ]
+}

@@ -136,6 +136,10 @@ fn known_directives_have_introduced_versions() {
     assert_eq!(directive_introduced_in("PrivateIPC"), Some(248));
     assert_eq!(directive_introduced_in("RemoveIPC"), Some(232));
     assert_eq!(directive_introduced_in("PrivateUsers"), Some(232));
+    assert_eq!(directive_introduced_in("IPAddressAllow"), Some(235));
+    assert_eq!(directive_introduced_in("IPAddressDeny"), Some(235));
+    assert_eq!(directive_introduced_in("PrivateNetwork"), Some(1));
+    assert_eq!(directive_introduced_in("RestrictFileSystems"), Some(250));
     assert_eq!(directive_introduced_in("UnknownDirective"), None);
 }
 

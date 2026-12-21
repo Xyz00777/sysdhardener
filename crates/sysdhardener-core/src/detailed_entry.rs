@@ -193,6 +193,12 @@ impl DetailedEntry {
                     || bytes_equal(directive, b"DevicePolicy")
                 {
                     "Run the expected workload in a test unit and confirm required paths, devices, /proc, /sys, and file creation modes still work."
+                } else if bytes_equal(directive, b"IPAddressAllow")
+                    || bytes_equal(directive, b"IPAddressDeny")
+                    || bytes_equal(directive, b"PrivateNetwork")
+                    || bytes_equal(directive, b"RestrictFileSystems")
+                {
+                    "Run the expected workload in a test unit and confirm required network endpoints and filesystem types remain accessible."
                 } else if bytes_equal(directive, b"RestrictNamespaces")
                     || bytes_equal(directive, b"RestrictRealtime")
                     || bytes_equal(directive, b"RestrictSUIDSGID")

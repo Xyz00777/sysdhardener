@@ -35,6 +35,17 @@ fn observer_captures_filesystem_reads_and_writes() {
     let has_write_tmp = events
         .iter()
         .any(|e| e.args().contains("/tmp/sysdhardener-test-") && e.args().contains("write=true"));
+    assert!(
+        events
+            .iter()
+            .any(|e| e.args().contains("path=/etc/hosts") && e.args().contains("fstype=0x")),
+        "observer must capture filesystem-type metadata: {:?}",
+        events
+            .iter()
+            .filter(|e| e.args().contains("path=/etc/hosts"))
+            .map(sysdhardener_core::ObservedEvent::args)
+            .collect::<Vec<_>>()
+    );
     assert!(has_write_tmp, "observer must capture write to /tmp");
 
     let has_unlink = events.iter().any(|e| {

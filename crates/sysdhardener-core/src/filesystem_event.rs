@@ -1,5 +1,6 @@
 //! Filesystem access event model and parser.
 
+use crate::filesystem_type_map::map_fstype;
 use crate::fixture::EventOutcome;
 
 /// Whether a captured device node is character or block.
@@ -73,6 +74,7 @@ pub struct FsAccessEvent {
     device: Option<DeviceIdentity>,
     umask: Option<u32>,
     pid: Option<i32>,
+    filesystem_type: Option<&'static str>,
 }
 
 impl FsAccessEvent {
@@ -86,6 +88,7 @@ impl FsAccessEvent {
             device: None,
             umask: None,
             pid: None,
+            filesystem_type: None,
         }
     }
 
@@ -107,6 +110,13 @@ impl FsAccessEvent {
     #[must_use]
     pub const fn with_pid(mut self, pid: i32) -> Self {
         self.pid = Some(pid);
+        self
+    }
+
+    /// Attach a known filesystem-type name.
+    #[must_use]
+    pub const fn with_filesystem_type(mut self, filesystem_type: &'static str) -> Self {
+        self.filesystem_type = Some(filesystem_type);
         self
     }
 
@@ -145,6 +155,12 @@ impl FsAccessEvent {
     #[must_use]
     pub const fn pid(&self) -> Option<i32> {
         self.pid
+    }
+
+    /// Captured filesystem type name, when metadata was available.
+    #[must_use]
+    pub const fn filesystem_type(&self) -> Option<&'static str> {
+        self.filesystem_type
     }
 }
 
@@ -190,6 +206,7 @@ struct MetadataTokens {
     device_major: Option<u32>,
     device_minor: Option<u32>,
     umask: Option<u32>,
+    filesystem_type: Option<&'static str>,
 }
 
 impl MetadataTokens {
@@ -199,6 +216,7 @@ impl MetadataTokens {
             device_major: None,
             device_minor: None,
             umask: None,
+            filesystem_type: None,
         };
         for token in tail.split_whitespace().skip(1) {
             if let Some(value) = token.strip_prefix("umask=") {
@@ -211,6 +229,8 @@ impl MetadataTokens {
                 tokens.device_major = value.parse::<u32>().ok();
             } else if let Some(value) = token.strip_prefix("dev_minor=") {
                 tokens.device_minor = value.parse::<u32>().ok();
+            } else if let Some(value) = token.strip_prefix("fstype=") {
+                tokens.filesystem_type = map_fstype(value);
             }
         }
         tokens
@@ -261,6 +281,9 @@ fn parse_fs_event(event: &crate::ObservedEvent) -> Option<FsAccessEvent> {
     }
     if let Some(pid) = event.pid() {
         fs_event = fs_event.with_pid(pid);
+    }
+    if let Some(filesystem_type) = metadata.filesystem_type {
+        fs_event = fs_event.with_filesystem_type(filesystem_type);
     }
     Some(fs_event)
 }

@@ -6,6 +6,8 @@
 - Add IPC and user-namespace restrictions (`PrivateIPC=`, `RemoveIPC=`, `PrivateUsers=`) plus observer syscall-argument capture for namespace, scheduler, mode, personality, memory-protection, shared-memory, and IPC calls.
 - Extend directive coverage docs, README, and version gates for the process/memory/IPC restriction group.
 - Add a disposable-VM process restriction behavior matrix covering baseline and protected workload checks for namespace, scheduling, SUID/SGID, personality, memory-mapping, IPC, and user-namespace directives.
+- Add endpoint- and filesystem-metadata-gated `IPAddressAllow=`, `IPAddressDeny=`, `PrivateNetwork=`, and `RestrictFileSystems=` candidates, with sockaddr endpoint and statfs filesystem-type capture in the observer; unknown endpoints or path-only filesystem evidence fail closed.
+- Withhold `PrivateUsers=` when `RestrictFileSystems=` is emitted to avoid the systemd 259 BPF-map/user-namespace startup conflict, and add a disposable-VM endpoint/filesystem-type behavior matrix.
 - Add `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`, and `ProtectHostname=` candidates derived from their corresponding capability syscalls, with per-directive systemd version gates and complete-coverage absence gating.
 - Add path/device restrictions: `PrivateTmp=`, `PrivateDevices=`, `ProtectKernelTunables=`, `ProtectProc=`, `ProcSubset=`, `ReadOnlyPaths=`, `UMask=`, and identity-gated `DeviceAllow=`/`DevicePolicy=` candidates; observer captures device major/minor/kind and process umask metadata.
 - Add a disposable-VM restriction behavior matrix covering baseline and protected workload checks for the new directives.

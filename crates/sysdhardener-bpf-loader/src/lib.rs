@@ -13,8 +13,13 @@
 
 mod bridge;
 mod error;
+mod preflight;
 
 pub use error::{LoaderError, REQUIRED_BPF_CAPABILITIES};
+pub use preflight::{
+    AvailabilityCheck, AvailabilityCode, AvailabilityReport, PreflightInput, check_startup,
+    preflight,
+};
 
 use error::{map_ebpf_error, map_program_error};
 

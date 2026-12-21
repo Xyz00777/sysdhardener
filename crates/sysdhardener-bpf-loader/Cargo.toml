@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 aya = "0.14"
+aya-obj = "0.3"
 libc = { workspace = true }
 sysdhardener-core = { path = "../sysdhardener-core", version = "0.1.0" }
 sysdhardener-wire-format = { path = "../sysdhardener-wire-format", version = "0.1.0" }
@@ -21,6 +22,3 @@ thiserror = { workspace = true }
 default = []
 
 [dev-dependencies]
-# For matching the loader's `ParseError::NoBTF` discriminant in the
-# environment-gated shipped-object test.
-aya-obj = "0.3"

@@ -204,13 +204,30 @@ impl BpfObserveArgs {
 /// denied) is a processing failure (exit 4).
 #[must_use]
 pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
-    let object_bytes = match std::fs::read(&args.object) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("failed to read eBPF object: {error}"),
-            });
-        }
+    let object_bytes = std::fs::read(&args.object).ok();
+    let availability =
+        sysdhardener_bpf_loader::check_startup(object_bytes.as_deref(), &args.cgroup);
+    tracing::info!(
+        target: "sysdhardener.cli",
+        available = availability.available,
+        checks = ?availability.checks,
+        "eBPF startup availability preflight"
+    );
+    if !availability.available {
+        let codes = availability
+            .codes()
+            .iter()
+            .map(|code| code.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+            context: format!("bpf unavailable: {codes}"),
+        });
+    }
+    let Some(object_bytes) = object_bytes else {
+        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+            context: "bpf unavailable: object_missing_or_unreadable".to_owned(),
+        });
     };
     let cgroup_file = match std::fs::File::open(&args.cgroup) {
         Ok(file) => file,

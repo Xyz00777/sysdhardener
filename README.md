@@ -218,7 +218,7 @@ tar -xzf sysdhardener-linux-x86_64.tar.gz
 ./sysdhardener --help
 ```
 
-The archive contains the executable, this README, and the MIT license. The binary is dynamically linked and requires glibc 2.35 or newer; a statically linked musl build is not provided.
+The archive contains the executable, this README, and the MIT license. The binary is dynamically linked and requires glibc 2.35 or newer; a statically linked musl build is not provided. `aarch64` and `musl` targets are not qualified; see [`docs/release-support.md`](docs/release-support.md) for the support matrix, packaging gaps, release-qualification checklist, and explicit refusal policy.
 
 ### Development Environment (Nix & direnv)
 
@@ -256,6 +256,7 @@ For coding standards, architectural invariants (including the 250 pure-LOC ceili
 | **Capture, Replay, and Merge** | [`docs/capture-replay.md`](docs/capture-replay.md) |
 | **Directive Coverage Matrix** | [`docs/directive-coverage.md`](docs/directive-coverage.md) |
 | **Seccomp Evaluation** | [`docs/seccomp-evaluation.md`](docs/seccomp-evaluation.md) |
+| **Release Support Matrix** | [`docs/release-support.md`](docs/release-support.md) |
 | **Research Baseline** | [`docs/research.md`](docs/research.md) |
 | **Reference Validation** | [`docs/validation.md`](docs/validation.md) |
 | **Contribution Guide** | [`CONTRIBUTING.md`](CONTRIBUTING.md) |

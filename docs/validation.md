@@ -140,6 +140,23 @@ policy preserved file read/write while `unshare(CLONE_NEWNET)` was blocked with
 `SystemCallFilter=` remains unemitted by the production pipeline and is not
 qualified for production use.
 
+## Release packaging evaluation
+
+`docs/release-support.md` publishes the explicit support matrix,
+release-qualification checklist, packaging gaps, and refusal policy. The only
+qualified release target is `x86_64-unknown-linux-gnu` (Linux x86_64, glibc
+>= 2.35) built by `.github/workflows/release.yml`; `aarch64`, `musl`, and other
+targets are explicitly refused. Packaging evaluation records that reproducible
+builds, signed checksums/attestations, and SBOM generation are not yet
+qualified gaps, and no `1.0` commitment is made.
+
+On 2026-12-21 a locked release build was packaged as
+`sysdhardener-linux-x86_64.tar.gz` with a SHA-256 checksum, verified by
+`scripts/check-release-qualification.py --target x86_64-unknown-linux-gnu
+--artifact ...` (checksum, archive contents, `--help`, `--version`), while
+`aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` requests were
+refused with exit code `2`.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

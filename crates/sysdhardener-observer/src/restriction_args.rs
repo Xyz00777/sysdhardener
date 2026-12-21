@@ -55,6 +55,16 @@ pub(super) fn capture_argument_suffix(
         "openat2" => " mode_indirect=true".to_owned(),
         "mmap" | "mprotect" | "pkey_mprotect" => format!(" prot=0x{:x}", regs.arg2()),
         "shmat" => format!(" shmflg=0x{:x}", regs.arg2()),
+        "socket" => format!(
+            " domain=0x{:x} type=0x{:x} protocol={}",
+            regs.arg0(),
+            regs.arg1(),
+            regs.arg2()
+        ),
+        "prctl" => format!(" option=0x{:x} arg1=0x{:x}", regs.arg0(), regs.arg1()),
+        "ioctl" => format!(" request=0x{:x}", regs.arg1()),
+        "fcntl" => format!(" cmd=0x{:x} arg=0x{:x}", regs.arg1(), regs.arg2()),
+        "seccomp" => format!(" op=0x{:x} flags=0x{:x}", regs.arg0(), regs.arg1()),
         _ => String::new(),
     }
 }

@@ -43,6 +43,7 @@ mod attach_tree;
 mod capture;
 mod decode;
 mod endpoint;
+mod event_patch;
 mod fs_meta;
 mod fs_trace;
 mod identity;

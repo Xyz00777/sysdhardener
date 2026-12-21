@@ -17,7 +17,6 @@
 
 use sysdhardener_core::AddressFamily;
 use sysdhardener_core::ObservedEvent;
-use sysdhardener_core::{FixtureTimestamp, SourceId};
 
 use crate::decode::decode_syscall_indexed_fs;
 use crate::fs_trace::capture_fs_entry;
@@ -61,6 +60,9 @@ pub(super) fn capture_entry(
     let arg_suffix = match syscall {
         SyscallNumber::Capability(name) | SyscallNumber::Syscall(name) => {
             crate::restriction_args::capture_argument_suffix(pid, name, regs)
+        }
+        SyscallNumber::Socket => {
+            crate::restriction_args::capture_argument_suffix(pid, "socket", regs)
         }
         SyscallNumber::Connect | SyscallNumber::Bind => {
             crate::endpoint::endpoint_suffix(pid, regs.arg1())
@@ -137,23 +139,9 @@ pub(super) fn handle_exit(
         if suffix.is_empty() {
             return Some(event);
         }
-        return Some(with_appended_args(&event, &suffix));
+        return Some(crate::event_patch::with_appended_args(&event, &suffix));
     }
     None
-}
-
-fn with_appended_args(event: &ObservedEvent, suffix: &str) -> ObservedEvent {
-    ObservedEvent::new_with_pid_cgroup(
-        SourceId::clone(event.source_id()),
-        event.event_id().to_owned(),
-        FixtureTimestamp::from_raw_checked(event.timestamp_unix_ms()),
-        event.address_family(),
-        event.outcome(),
-        format!("{}{suffix}", event.args()),
-        event.pid(),
-        event.cgroup().map(ToOwned::to_owned),
-    )
-    .with_syscall_metadata(event.syscall().map(ToOwned::to_owned), event.args_unknown())
 }
 
 /// Read the register file of a stopped traced child.

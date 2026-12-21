@@ -78,3 +78,8 @@ name = "restriction_target"
 path = "src/bin/restriction_target.rs"
 required-features = ["test-target"]
 
+[[bin]]
+name = "seccomp_args_target"
+path = "src/bin/seccomp_args_target.rs"
+required-features = ["test-target"]
+

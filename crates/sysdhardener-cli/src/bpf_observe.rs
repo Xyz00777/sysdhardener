@@ -203,6 +203,10 @@ impl BpfObserveArgs {
 /// any loader failure (object unreadable, garbage object, attach
 /// denied) is a processing failure (exit 4).
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the bpf-observe entry point keeps preflight, capture, analysis, and sink finalization in one linear flow"
+)]
 pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     let object_bytes = std::fs::read(&args.object).ok();
     let availability =

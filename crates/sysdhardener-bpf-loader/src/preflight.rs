@@ -16,7 +16,7 @@ const CAP_BPF_BIT: u64 = 39;
 /// Stable failure code for one availability check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvailabilityCode {
-    /// Host architecture is not x86_64 or aarch64.
+    /// Host architecture is not `x86_64` or `aarch64`.
     ArchitectureUnsupported,
     /// The BPF object could not be read.
     ObjectMissingOrUnreadable,

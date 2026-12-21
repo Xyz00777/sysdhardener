@@ -1,10 +1,12 @@
+//! Preflight contract tests for the eBPF loader.
+
 use sysdhardener_bpf_loader::{AvailabilityCode, PreflightInput, preflight};
 
 const PROGRAMS: [&str; 8] = [
     "bind4", "bind6", "connect4", "connect6", "sendmsg4", "sendmsg6", "recvmsg4", "recvmsg6",
 ];
 
-fn ready(architecture: &str) -> PreflightInput<'_> {
+const fn ready(architecture: &str) -> PreflightInput<'_> {
     PreflightInput {
         architecture,
         object_readable: true,
@@ -12,7 +14,7 @@ fn ready(architecture: &str) -> PreflightInput<'_> {
         programs: &PROGRAMS,
         maps: &["EVENTS"],
         cgroup_is_directory: true,
-        cgroup_fs_magic: 0x63677270,
+        cgroup_fs_magic: 0x6367_7270,
         effective_capabilities: (1 << 39) | (1 << 12),
     }
 }

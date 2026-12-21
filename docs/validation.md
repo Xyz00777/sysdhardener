@@ -28,6 +28,24 @@ TRACE logging is bounded by `--max-trace-events` (alias `--max-raw-events`) and 
 
 Live capture is bounded independently of logging. The default retention budget is 1,000,000 events and 256 MiB of estimated event data. `observe` also defaults to a 300,000 ms window; `attach` accepts `--duration-ms`; `bpf-observe` defaults to a 10,000 ms window. `--max-events`, `--max-bytes`, and `--duration-ms` (where applicable) override these limits. Once a budget is reached, later events are counted as dropped and the run is marked inconclusive: report `event_loss.truncated` is `true`, live coverage is `degraded`, and actionable settings are withheld. A duration-truncated spawn additionally reports `process_tree=partial` and `target_status=unknown`. The duration timer is one-shot and pending alarms are discarded before the previous signal handler is restored. `0` disables the corresponding count or duration limit.
 
+## eBPF VM qualification (v0.11.0 branch)
+
+On 2026-12-22, the feature-built CLI (, debug build
+SHA-256 ) and the compiled eBPF object (SHA-256 ) were
+exercised on the disposable Ubuntu 26.04 reference VM (kernel
+, systemd ) with
+.
+
+Result: . The matrix verified , startup
+preflight refusals (, ,
+, and non-root , all exit 4 with no config),
+real systemd service-cgroup capture (20 events, service PID and cgroup present,
+, , config
+withheld), capture-fixture replay, empty-capture inconclusive exit 6, and
+ event-loss/truncation exit 6. Cleanup removed probe units and
+files. This qualifies the current branch's preflight and cgroup capture path on
+one VM; it does not expand the IPv4/IPv6 cgroup sockaddr scope.
+
 ## Kernel-side and fuzz verification
 
 Stable CI stays separate from privileged/nightly work. `.github/workflows/kernel.yml`

@@ -46,6 +46,7 @@ mod fs_meta;
 mod fs_trace;
 mod identity;
 mod ptrace_abi;
+mod restriction_args;
 mod signal;
 mod spawn;
 mod syscall;

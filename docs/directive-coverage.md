@@ -34,6 +34,14 @@ supports the directive.
 | `UMask=` | Implemented; metadata-gated | A single consistent observed process umask from filesystem events. | v231+ | Conflicting or absent umask metadata suppresses the candidate. |
 | `DeviceAllow=` | Implemented; identity-gated | Observed device-node path with captured character/block kind, major, and minor identity. | v208+ | Never inferred from a path string alone; emits `<path> r` or `<path> rw`. |
 | `DevicePolicy=` | Implemented; identity-gated | At least one observed device node with captured identity and no path-only `/dev` evidence missing identity. | v208+ | Emits `closed` alongside the observed `DeviceAllow=` entries. |
+| `RestrictNamespaces=` | Implemented; argument-gated | Parsed `unshare`/`clone`/`clone3` namespace flags and `setns` nstype show no namespace use; complete coverage with no loss. | v233+ | Missing/invalid flags, `args_unknown=true`, `setns` zero/unknown types, and `open_tree`/`move_mount` fail closed with no candidate. |
+| `RestrictRealtime=` | Implemented; argument-gated | Parsed `sched_setscheduler` policy is non-realtime and `sched_setparam` priority is zero; `sched_setattr` suppresses. | v231+ | Unknown policy/priority fails closed. |
+| `RestrictSUIDSGID=` | Implemented; argument-gated | Parsed `chmod`/`fchmod`/`fchmodat`/`fchmodat2`/`mknod`/`mknodat` and creating-open modes have no SUID/SGID bits. | v242+ | `openat2` indirect mode is treated as used; missing mode metadata fails closed. |
+| `LockPersonality=` | Implemented; argument-gated | Parsed `personality` persona is `0` (`PER_LINUX`). | v235+ | Any other persona (including query) or missing metadata suppresses; systemd 259 blocks query under `LockPersonality=yes`. |
+| `MemoryDenyWriteExecute=` | Implemented; argument-gated | Parsed `mmap` is not W+X, `mprotect`/`pkey_mprotect` has no `PROT_EXEC`, and `shmat` has no `SHM_EXEC`. | v231+ | Missing/invalid `prot`/`shmflg` fails closed. |
+| `PrivateIPC=` | Implemented; usage-gated | No observed SysV/POSIX IPC syscall in the active window. | v248+ | |
+| `RemoveIPC=` | Implemented; usage-gated | No observed SysV/POSIX IPC syscall in the active window. | v232+ | |
+| `PrivateUsers=` | Implemented; argument/credential-gated | No credential-changing syscall or user-namespace flag/nstype observed; namespace arguments are parseable. | v232+ | Unknown namespace arguments fail closed. |
 
 ## Planned directives (not yet implemented)
 
@@ -43,7 +51,6 @@ into the implemented table.
 
 | Directive group | Status | Required additional evidence | Version constraint |
 | --- | --- | --- | --- |
-| `RestrictNamespaces=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `PrivateIPC=`, `RemoveIPC=`, `PrivateUsers=` | Not implemented | Namespace, scheduling, privilege-bit, personality, memory-mapping, and IPC syscall-argument evidence. | Gate to be added with implementation; no emitted directive today. |
 | `IPAddressAllow=`, `IPAddressDeny=`, `PrivateNetwork=`, `RestrictFileSystems=` | Not implemented | Reliable sockaddr endpoint and filesystem-type metadata. | Gate to be added with implementation; no emitted directive today. |
 | `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Not implemented; deferred research | Complete syscall map, architecture handling, argument-sensitive filtering, and safe seccomp derivation. | Deferred; no production output until VM compatibility is proven. |
 

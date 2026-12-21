@@ -1,0 +1,17 @@
+{
+    "schema_version": 2,
+    "fixture_id": "process-restrictions-safe-args",
+    "first_timestamp_unix_ms": 1700000000000,
+    "last_timestamp_unix_ms": 1700000005000,
+    "coverage": "complete",
+    "seen_events": 5,
+    "dropped_events": 0,
+    "truncated": false,
+    "events": [
+        {"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":1700000000000,"address_family":"capability","outcome":"success","args":"unshare family=capability ret=0 flags=0x0"},
+        {"source_id":"SRC-12","event_id":"e2","timestamp_unix_ms":1700000001000,"address_family":"capability","outcome":"success","args":"sched_setscheduler family=capability ret=0 policy=0"},
+        {"source_id":"SRC-12","event_id":"e3","timestamp_unix_ms":1700000002000,"address_family":"capability","outcome":"success","args":"chmod family=capability ret=0 mode=644"},
+        {"source_id":"SRC-12","event_id":"e4","timestamp_unix_ms":1700000003000,"address_family":"capability","outcome":"success","args":"personality family=capability ret=0 persona=0x0"},
+        {"source_id":"SRC-12","event_id":"e5","timestamp_unix_ms":1700000004000,"address_family":"capability","outcome":"success","args":"mmap family=capability ret=0 prot=0x5"}
+    ]
+}

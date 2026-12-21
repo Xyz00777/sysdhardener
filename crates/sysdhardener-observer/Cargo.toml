@@ -73,3 +73,8 @@ name = "parent_child_target"
 path = "src/bin/parent_child_target.rs"
 required-features = ["test-target"]
 
+[[bin]]
+name = "restriction_target"
+path = "src/bin/restriction_target.rs"
+required-features = ["test-target"]
+

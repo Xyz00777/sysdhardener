@@ -50,12 +50,19 @@ pub(super) fn capture_entry(pid: libc::pid_t, regs: &SyscallRegs) -> Option<Pend
         _ => None,
     };
     let fs_info = capture_fs_entry(pid, regs);
+    let arg_suffix = match syscall {
+        SyscallNumber::Capability(name) => {
+            crate::restriction_args::capture_argument_suffix(pid, name, regs)
+        }
+        _ => String::new(),
+    };
     Some(PendingSyscall {
         syscall,
         family,
         socket_type,
         sockaddr_addr,
         fs_info,
+        arg_suffix,
     })
 }
 
@@ -97,10 +104,11 @@ pub(super) fn handle_exit(
             index,
             fs_ref,
         );
-        let suffix = pending
+        let fs_suffix = pending
             .fs_info
             .as_ref()
             .map_or_else(String::new, crate::fs_trace::FsCapture::metadata_suffix);
+        let suffix = format!("{fs_suffix}{}", pending.arg_suffix);
         if suffix.is_empty() {
             return Some(event);
         }
@@ -248,6 +256,7 @@ mod tests {
             socket_type: None,
             sockaddr_addr: Some(0xdead_beef),
             fs_info: None,
+            arg_suffix: String::new(),
         });
 
         let event = handle_exit(1, &regs, pending, 0).expect("event exists");

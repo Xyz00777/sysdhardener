@@ -109,14 +109,14 @@ fn info_lifecycle_events_carry_stable_machine_fields() {
         "started line carries dropped count"
     );
     assert!(
-        text.contains("findings=5"),
+        text.contains("findings=13"),
         "completed line carries finding count"
     );
-    assert_eq!(output.detailed.entries().len(), 5);
+    assert_eq!(output.detailed.entries().len(), 13);
     assert_eq!(
         output.concise.lines().len(),
-        7,
-        "warning line + [Service] header + five settings"
+        15,
+        "warning line + [Service] header + thirteen settings"
     );
 }
 

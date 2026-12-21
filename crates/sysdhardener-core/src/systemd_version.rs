@@ -124,14 +124,25 @@ pub fn directive_introduced_in(directive: &str) -> Option<u32> {
         "AmbientCapabilities" => Some(229),
         "RestrictAddressFamilies" => Some(211),
         "ProtectSystem" | "ProtectHome" => Some(214),
-        "ProtectControlGroups" | "ProtectKernelModules" | "ProtectKernelTunables" => Some(232),
-        "ReadWritePaths" | "ReadOnlyPaths" | "UMask" => Some(231),
+        "ProtectControlGroups"
+        | "ProtectKernelModules"
+        | "ProtectKernelTunables"
+        | "RemoveIPC"
+        | "PrivateUsers" => Some(232),
+        "ReadWritePaths"
+        | "ReadOnlyPaths"
+        | "UMask"
+        | "RestrictRealtime"
+        | "MemoryDenyWriteExecute" => Some(231),
         "ProtectKernelLogs" => Some(244),
         "ProtectClock" => Some(245),
-        "ProtectHostname" => Some(242),
+        "ProtectHostname" | "RestrictSUIDSGID" => Some(242),
         "PrivateDevices" => Some(209),
         "ProtectProc" | "ProcSubset" => Some(247),
         "DeviceAllow" | "DevicePolicy" => Some(208),
+        "RestrictNamespaces" => Some(233),
+        "LockPersonality" => Some(235),
+        "PrivateIPC" => Some(248),
         _ => None,
     }
 }

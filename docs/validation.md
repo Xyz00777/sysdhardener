@@ -89,6 +89,25 @@ write protection, UMask mode `0666` -> `0644`, private `/tmp`/`/var/tmp`,
 (`ProtectProc=invisible`), and `/proc/self/status` remaining readable. This
 validates one kernel/systemd pair; candidates remain provisional.
 
+## Process/namespace/memory/IPC restriction behavioral matrix
+
+`scripts/vm-process-restrictions-matrix.sh --disposable-vm <binary>` validates
+the argument-sensitive process restriction group on a disposable systemd VM.
+It generates a drop-in from safe-argument evidence, checks it with
+`systemd-analyze verify`, runs baseline and protected transient units, and
+asserts both that baseline operations succeed and that the protected unit
+blocks or isolates the matching operations.
+
+On 2026-12-21 in the Ubuntu 26.04 reference VM (kernel `7.0.0-44-generic`,
+systemd `259.9-0ubuntu0.1`) all 22 checks passed: namespace creation,
+realtime scheduling, SUID chmod, personality changes, RWX mappings, and host
+IPC/user namespaces were blocked or isolated only under the generated drop-in;
+safe chmod and RW mappings still worked; baseline SysV shared memory persisted
+after the unit stopped while `RemoveIPC=yes` removed it. `LockPersonality=yes`
+on this systemd build also blocks the personality query syscall, so the
+derivation treats query arguments as used/suppressed. This validates one
+kernel/systemd pair; candidates remain provisional.
+
 ## Limitations
 
 The implementation is recommendation-only. It does not apply systemd settings, provide service deployment packaging, or claim complete syscall, path, LSM, or capability coverage.

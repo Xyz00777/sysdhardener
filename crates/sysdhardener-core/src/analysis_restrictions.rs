@@ -42,6 +42,16 @@ pub(crate) fn derive_restrictions(
     gate_for_host(&mut kernel_findings, host);
     let has_kernel_restriction = !kernel_findings.is_empty();
     let mut findings = kernel_findings;
+    let mut process_findings = crate::process_restrictions::derive_process_restrictions(
+        fixture.events(),
+        visibility,
+        coverage,
+        event_loss,
+        host,
+    );
+    gate_for_host(&mut process_findings, host);
+    let has_process_restriction = !process_findings.is_empty();
+    findings.extend(process_findings);
 
     let fs_agg = crate::filesystem::FsAggregator::from_events(fixture.events());
     let has_filesystem_evidence = !fs_agg.events().is_empty();
@@ -54,7 +64,7 @@ pub(crate) fn derive_restrictions(
     }
     RestrictionOutcome {
         findings,
-        has_kernel_restriction,
+        has_kernel_restriction: has_kernel_restriction || has_process_restriction,
         has_filesystem_evidence,
     }
 }

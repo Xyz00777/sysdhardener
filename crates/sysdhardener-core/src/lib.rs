@@ -63,6 +63,10 @@ mod outcome;
 mod path_norm;
 mod ports;
 mod probe;
+mod process_arg_states;
+mod process_evidence;
+mod process_ipc_users;
+mod process_restrictions;
 mod projection;
 #[cfg(feature = "testing")]
 mod projection_seam;
@@ -132,6 +136,7 @@ pub use probe::{
     EffectiveUid, ProbeError, ProcStatusCapabilityProbe, parse_effective_uid,
     parse_status_visibility, read_proc_status,
 };
+pub use process_restrictions::{derive_process_restrictions, process_restriction_directives};
 pub use projection::{
     CONCISE_WARNING, ConciseProjection, DetailedEntry, DetailedProjection, SERVICE_HEADER,
     project_concise, project_detailed,

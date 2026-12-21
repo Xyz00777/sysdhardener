@@ -53,14 +53,22 @@ fn complete_fixture_is_actionable_and_records_evidence_metadata() {
     assert!(summary.finding.evidence_sufficient());
     assert_eq!(
         summary.concise.lines().len(),
-        7,
-        "complete fixture must keep warning + [Service] + address + four kernel restrictions"
+        15,
+        "complete fixture must keep warning + [Service] + address + four kernel + eight process restrictions"
     );
     for expected in [
         "ProtectKernelModules=yes",
         "ProtectKernelLogs=yes",
         "ProtectClock=yes",
         "ProtectHostname=yes",
+        "RestrictNamespaces=yes",
+        "RestrictRealtime=yes",
+        "RestrictSUIDSGID=yes",
+        "LockPersonality=yes",
+        "MemoryDenyWriteExecute=yes",
+        "PrivateIPC=yes",
+        "RemoveIPC=yes",
+        "PrivateUsers=yes",
     ] {
         assert!(
             summary.concise.lines().iter().any(|line| line == expected),

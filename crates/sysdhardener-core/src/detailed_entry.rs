@@ -193,6 +193,16 @@ impl DetailedEntry {
                     || bytes_equal(directive, b"DevicePolicy")
                 {
                     "Run the expected workload in a test unit and confirm required paths, devices, /proc, /sys, and file creation modes still work."
+                } else if bytes_equal(directive, b"RestrictNamespaces")
+                    || bytes_equal(directive, b"RestrictRealtime")
+                    || bytes_equal(directive, b"RestrictSUIDSGID")
+                    || bytes_equal(directive, b"LockPersonality")
+                    || bytes_equal(directive, b"MemoryDenyWriteExecute")
+                    || bytes_equal(directive, b"PrivateIPC")
+                    || bytes_equal(directive, b"RemoveIPC")
+                    || bytes_equal(directive, b"PrivateUsers")
+                {
+                    "Run the expected workload in a test unit and confirm namespace, scheduling, setuid/setgid, personality, executable-mapping, and IPC behavior still works."
                 } else {
                     "Run the expected workload in a test unit and confirm the candidate does not prevent required behavior."
                 }

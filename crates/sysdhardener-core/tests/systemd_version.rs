@@ -128,6 +128,14 @@ fn known_directives_have_introduced_versions() {
     assert_eq!(directive_introduced_in("UMask"), Some(231));
     assert_eq!(directive_introduced_in("DeviceAllow"), Some(208));
     assert_eq!(directive_introduced_in("DevicePolicy"), Some(208));
+    assert_eq!(directive_introduced_in("RestrictNamespaces"), Some(233));
+    assert_eq!(directive_introduced_in("RestrictRealtime"), Some(231));
+    assert_eq!(directive_introduced_in("RestrictSUIDSGID"), Some(242));
+    assert_eq!(directive_introduced_in("LockPersonality"), Some(235));
+    assert_eq!(directive_introduced_in("MemoryDenyWriteExecute"), Some(231));
+    assert_eq!(directive_introduced_in("PrivateIPC"), Some(248));
+    assert_eq!(directive_introduced_in("RemoveIPC"), Some(232));
+    assert_eq!(directive_introduced_in("PrivateUsers"), Some(232));
     assert_eq!(directive_introduced_in("UnknownDirective"), None);
 }
 

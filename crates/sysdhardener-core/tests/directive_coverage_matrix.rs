@@ -35,9 +35,6 @@ const EMITTED_DIRECTIVES: &[&str] = &[
     "UMask",
     "DeviceAllow",
     "DevicePolicy",
-];
-
-const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "RestrictNamespaces",
     "RestrictRealtime",
     "RestrictSUIDSGID",
@@ -46,6 +43,9 @@ const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "PrivateIPC",
     "RemoveIPC",
     "PrivateUsers",
+];
+
+const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "IPAddressAllow",
     "IPAddressDeny",
     "PrivateNetwork",

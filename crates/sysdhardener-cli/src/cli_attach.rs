@@ -96,6 +96,14 @@ pub struct AttachArgs {
     )]
     pub target_groups: Option<String>,
 
+    /// Emit an event for every syscall in the complete architecture catalog.
+    #[arg(
+        long = "capture-syscalls",
+        help = "Capture all catalog syscalls (opt-in seccomp evidence collection).",
+        default_value_t = false
+    )]
+    pub capture_syscalls: bool,
+
     /// Include per-process pid attribution in the detailed findings.
     #[arg(
         long = "show-pids",

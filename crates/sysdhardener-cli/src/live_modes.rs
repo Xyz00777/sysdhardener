@@ -7,8 +7,9 @@ use sysdhardener_core::CaptureLimits;
 use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::ProcessOutcome;
 use sysdhardener_core::TargetStatus;
-use sysdhardener_observer::observe_command_with_limits_and_identity;
-use sysdhardener_observer::observe_pid_with_limits;
+use sysdhardener_observer::CaptureOptions;
+use sysdhardener_observer::observe_command_with_limits_and_options;
+use sysdhardener_observer::observe_pid_with_limits_and_options;
 
 use crate::cli_attach::AttachArgs;
 use crate::cli_identity::{assess_identity, expected_identity, warn_identity};
@@ -44,15 +45,22 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     };
 
     let limits = CaptureLimits::from_millis(args.max_events, args.max_bytes, args.duration_ms);
-    let observation =
-        match observe_command_with_limits_and_identity(&mut command, limits, expected.as_ref()) {
-            Ok(observation) => observation,
-            Err(error) => {
-                return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                    context: format!("observer failed: {error}"),
-                });
-            }
-        };
+    let options = CaptureOptions {
+        capture_all_syscalls: args.capture_syscalls,
+    };
+    let observation = match observe_command_with_limits_and_options(
+        &mut command,
+        limits,
+        expected.as_ref(),
+        options,
+    ) {
+        Ok(observation) => observation,
+        Err(error) => {
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: format!("observer failed: {error}"),
+            });
+        }
+    };
     crate::target_status::report(observation.target_status());
     let report_status = crate::target_status::report_target(observation.target_status());
     let stats = observation.stats();
@@ -113,7 +121,10 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     };
     let duration = args.duration_ms.map(Duration::from_millis);
     let limits = CaptureLimits::new(args.max_events, args.max_bytes, duration);
-    let observation = match observe_pid_with_limits(pid, limits) {
+    let options = CaptureOptions {
+        capture_all_syscalls: args.capture_syscalls,
+    };
+    let observation = match observe_pid_with_limits_and_options(pid, limits, options) {
         Ok(observation) => observation,
         Err(error) => {
             return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {

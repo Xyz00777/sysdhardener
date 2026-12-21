@@ -29,9 +29,17 @@ use super::ObserveError;
 use crate::arch::SyscallRegs;
 
 /// Handle a syscall-entry stop: capture socket and filesystem arguments.
-pub(super) fn capture_entry(pid: libc::pid_t, regs: &SyscallRegs) -> Option<PendingSyscall> {
+pub(super) fn capture_entry(
+    pid: libc::pid_t,
+    regs: &SyscallRegs,
+    capture_all_syscalls: bool,
+) -> Option<PendingSyscall> {
     let number: u64 = regs.syscall_nr();
-    let syscall = crate::syscall::syscall_number_from_regs(number)?;
+    let syscall = if capture_all_syscalls {
+        crate::syscall::syscall_number_from_regs_all(number)?
+    } else {
+        crate::syscall::syscall_number_from_regs(number)?
+    };
     let family: Option<AddressFamily> = match syscall {
         SyscallNumber::Socket => family_from_domain(regs.arg0()),
         SyscallNumber::Connect | SyscallNumber::Bind => family_from_sockaddr(pid, regs.arg1()),
@@ -51,7 +59,7 @@ pub(super) fn capture_entry(pid: libc::pid_t, regs: &SyscallRegs) -> Option<Pend
     };
     let fs_info = capture_fs_entry(pid, regs);
     let arg_suffix = match syscall {
-        SyscallNumber::Capability(name) => {
+        SyscallNumber::Capability(name) | SyscallNumber::Syscall(name) => {
             crate::restriction_args::capture_argument_suffix(pid, name, regs)
         }
         SyscallNumber::Connect | SyscallNumber::Bind => {
@@ -135,17 +143,17 @@ pub(super) fn handle_exit(
 }
 
 fn with_appended_args(event: &ObservedEvent, suffix: &str) -> ObservedEvent {
-    let args = format!("{}{suffix}", event.args());
     ObservedEvent::new_with_pid_cgroup(
         SourceId::clone(event.source_id()),
         event.event_id().to_owned(),
         FixtureTimestamp::from_raw_checked(event.timestamp_unix_ms()),
         event.address_family(),
         event.outcome(),
-        args,
+        format!("{}{suffix}", event.args()),
         event.pid(),
         event.cgroup().map(ToOwned::to_owned),
     )
+    .with_syscall_metadata(event.syscall().map(ToOwned::to_owned), event.args_unknown())
 }
 
 /// Read the register file of a stopped traced child.

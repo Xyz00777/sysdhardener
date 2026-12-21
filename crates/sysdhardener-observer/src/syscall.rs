@@ -40,6 +40,8 @@ pub enum SyscallNumber {
     /// no address family (these syscalls are not
     /// `RestrictAddressFamilies=` evidence).
     Capability(&'static str),
+    /// A syscall known only through the full architecture catalog.
+    Syscall(&'static str),
 }
 
 /// Map a target architecture syscall number to the typed [`SyscallNumber`].
@@ -47,6 +49,22 @@ pub enum SyscallNumber {
 #[must_use]
 pub const fn syscall_number_from_regs(number: u64) -> Option<SyscallNumber> {
     crate::arch::syscall_number_from_regs(number)
+}
+
+/// Map any syscall number using the focused table first and the complete
+/// per-architecture catalog as fallback. Used only when full syscall capture
+/// is explicitly requested.
+#[must_use]
+pub fn syscall_number_from_regs_all(number: u64) -> Option<SyscallNumber> {
+    if let Some(known) = syscall_number_from_regs(number) {
+        return Some(known);
+    }
+    let arch = if cfg!(target_arch = "x86_64") {
+        "x86_64"
+    } else {
+        "aarch64"
+    };
+    sysdhardener_core::syscall_name_for_arch(arch, number).map(SyscallNumber::Syscall)
 }
 
 /// Syscalls whose ptrace stops are NOT delivered on the reference
@@ -83,6 +101,11 @@ mod tests {
         }
         assert_eq!(syscall_number_from_regs(1), None);
         assert_eq!(syscall_number_from_regs(4), None);
+        assert_eq!(
+            syscall_number_from_regs_all(0),
+            Some(SyscallNumber::Syscall("read"))
+        );
+        assert_eq!(syscall_number_from_regs_all(1000), None);
     }
 
     #[cfg(target_arch = "x86_64")]

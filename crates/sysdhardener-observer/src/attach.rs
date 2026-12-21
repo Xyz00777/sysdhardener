@@ -9,6 +9,8 @@
 
 use sysdhardener_core::{CaptureLimits, ObservedEvent};
 
+use crate::CaptureOptions;
+
 use super::attach_seize::{RealAttachOps, seize_attachment};
 use super::attach_tree::discover_attachment_plan;
 use super::capture::OBSERVE_LOCK;
@@ -63,6 +65,19 @@ pub fn observe_pid_with_limits(
     pid: libc::pid_t,
     limits: CaptureLimits,
 ) -> Result<ObservationResult, ObserveError> {
+    observe_pid_with_limits_and_options(pid, limits, CaptureOptions::default())
+}
+
+/// Attach to an existing process and capture with explicit limits/options.
+///
+/// # Errors
+/// Returns [`ObserveError`] when the attach fails or the wait loop hits an
+/// unexpected state.
+pub fn observe_pid_with_limits_and_options(
+    pid: libc::pid_t,
+    limits: CaptureLimits,
+    options: CaptureOptions,
+) -> Result<ObservationResult, ObserveError> {
     let _guard = OBSERVE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -70,7 +85,7 @@ pub fn observe_pid_with_limits(
     let identity = read_process_identity(pid);
     let plan = discover_attachment_plan(pid)?;
     let seized = seize_attachment(&plan, &RealAttachOps)?;
-    let capture = run_trace_loop(&seized.tids, TraceMode::Attach, limits)?;
+    let capture = run_trace_loop(&seized.tids, TraceMode::Attach, limits, options)?;
     Ok(ObservationResult::new(
         capture.events,
         TargetStatus::Unknown,

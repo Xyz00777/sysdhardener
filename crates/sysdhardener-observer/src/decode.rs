@@ -105,6 +105,7 @@ pub fn decode_syscall_indexed_fs(
     };
     let event_family: AddressFamily = match syscall {
         SyscallNumber::Capability(_) => AddressFamily::Other("capability"),
+        SyscallNumber::Syscall(_) => AddressFamily::Other("syscall"),
         _ => family.unwrap_or(AddressFamily::Other("unknown")),
     };
     let family_label: &str = match event_family {
@@ -125,7 +126,7 @@ pub fn decode_syscall_indexed_fs(
         SyscallNumber::RecvFrom => "recvfrom",
         SyscallNumber::GetSockName => "getsockname",
         SyscallNumber::GetPeerName => "getpeername",
-        SyscallNumber::Capability(name) => name,
+        SyscallNumber::Capability(name) | SyscallNumber::Syscall(name) => name,
     };
     let mut args: String = format!("{syscall_name} family={family_label} ret={retval}");
     if let Some(sock_type) = socket_type {
@@ -153,6 +154,7 @@ pub fn decode_syscall_indexed_fs(
         pid,
         cgroup,
     )
+    .with_syscall_metadata(Some(syscall_name.to_owned()), false)
 }
 
 /// Decode a captured syscall stop into an [`ObservedEvent`].

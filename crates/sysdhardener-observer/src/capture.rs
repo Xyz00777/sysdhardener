@@ -56,7 +56,7 @@ use crate::tracee::{
     TraceeState, clean_up_tracees, handle_fork_event, handle_tracee_exit, is_fork_event,
     register_new_tracee, resume, setup_trace_options, wait_for_stop,
 };
-use crate::{ObservationResult, TargetStatus, process_status::TraceCapture};
+use crate::{CaptureOptions, ObservationResult, TargetStatus, process_status::TraceCapture};
 
 /// The tracing mode: spawn a child or attach to an existing process tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +171,20 @@ pub fn observe_command_with_limits_and_identity(
     limits: CaptureLimits,
     identity: Option<&ProcessIdentity>,
 ) -> Result<ObservationResult, ObserveError> {
+    observe_command_with_limits_and_options(command, limits, identity, CaptureOptions::default())
+}
+
+/// Spawn `command` with explicit limits, optional identity, and capture options.
+///
+/// # Errors
+/// Returns [`ObserveError`] when spawning, credential transition, or
+/// tracing fails.
+pub fn observe_command_with_limits_and_options(
+    command: &mut Command,
+    limits: CaptureLimits,
+    identity: Option<&ProcessIdentity>,
+    options: CaptureOptions,
+) -> Result<ObservationResult, ObserveError> {
     let _guard = OBSERVE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -182,9 +196,8 @@ pub fn observe_command_with_limits_and_identity(
             "changing target uid/gid/groups requires root".to_owned(),
         ));
     }
-    let identity_change = changes_identity.then_some(identity).flatten();
-    let pid = spawn_tracee(command, identity_change)?;
-    let capture = run_trace_loop(&[pid], TraceMode::Spawn, limits)?;
+    let pid = spawn_tracee(command, changes_identity.then_some(identity).flatten())?;
+    let capture = run_trace_loop(&[pid], TraceMode::Spawn, limits, options)?;
     let actual = identity.cloned().unwrap_or(current);
     Ok(ObservationResult::new(
         capture.events,
@@ -232,6 +245,7 @@ pub(super) fn run_trace_loop(
     initial_pids: &[libc::pid_t],
     mode: TraceMode,
     limits: CaptureLimits,
+    options: CaptureOptions,
 ) -> Result<TraceCapture, ObserveError> {
     let deadline = init_deadline(limits.duration())?;
     let main_pid = initial_pids.first().copied().unwrap_or(0);
@@ -353,7 +367,7 @@ pub(super) fn run_trace_loop(
             let is_entry: bool = !state.in_syscall;
             if is_entry {
                 state.in_syscall = true;
-                state.pending = capture_entry(waited, &regs);
+                state.pending = capture_entry(waited, &regs, options.capture_all_syscalls);
             } else {
                 state.in_syscall = false;
                 let index: usize = usize::try_from(events.seen_events()).unwrap_or(usize::MAX);

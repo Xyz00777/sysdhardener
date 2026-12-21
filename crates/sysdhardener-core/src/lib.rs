@@ -87,6 +87,7 @@ mod sinks;
 mod sinks_render;
 mod sinks_render_labels;
 mod source_id;
+mod syscall_catalog;
 mod systemd_version;
 mod target_status;
 mod timestamp;
@@ -162,6 +163,7 @@ pub use schema::SchemaVersion;
 pub use sink_outcome::{SinkWriteReport, SinkWriteSuccess, attempt_all_sinks};
 pub use sinks::{ConciseFileSink, DetailedFileSink, JsonFileSink};
 pub use source_id::SourceId;
+pub use syscall_catalog::{syscall_known_for_arch, syscall_name_for_arch, syscall_number_for_name};
 pub use systemd_version::{
     SystemdVersion, compatibility_for, directive_introduced_in, directive_supported,
     probe_host_systemd_version,

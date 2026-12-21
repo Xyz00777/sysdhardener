@@ -54,17 +54,30 @@ mod syscall;
 mod tracee;
 
 pub use attach::{
-    observe_pid, observe_pid_with_duration, observe_pid_with_limits, systemd_unit_from_cgroup,
+    observe_pid, observe_pid_with_duration, observe_pid_with_limits,
+    observe_pid_with_limits_and_options, systemd_unit_from_cgroup,
 };
 pub use capture::{
     ObserveError, PtraceObserver, observe_command, observe_command_with_limits,
-    observe_command_with_limits_and_identity, observe_command_with_status,
+    observe_command_with_limits_and_identity, observe_command_with_limits_and_options,
+    observe_command_with_status,
 };
 pub use decode::{
     DecodedSyscall, OBSERVER_SOURCE_ID, decode_syscall, decode_syscall_indexed,
     decode_syscall_indexed_fs,
 };
 pub use identity::{current_process_identity, read_process_identity};
-pub use syscall::{KNOWN_UNDELIVERED_SYSCALLS, SyscallNumber, syscall_number_from_regs};
+pub use syscall::{
+    KNOWN_UNDELIVERED_SYSCALLS, SyscallNumber, syscall_number_from_regs,
+    syscall_number_from_regs_all,
+};
+
+/// Options controlling optional observer evidence capture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CaptureOptions {
+    /// Emit an event for every syscall resolved through the complete
+    /// architecture catalog (opt-in for seccomp evidence collection).
+    pub capture_all_syscalls: bool,
+}
 mod process_status;
 pub use process_status::{ObservationResult, TargetStatus};

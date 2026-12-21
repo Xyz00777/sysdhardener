@@ -201,7 +201,7 @@ The service is spawned under `sysdhardener observe <COMMAND>` (used directly or 
 
 The tool attaches externally to an already-running service without altering the unit's command line:
 - **ptrace attach (`attach`):** Attaches to an existing running process PID via `PTRACE_SEIZE`, monitoring active worker threads and newly spawned children until detached or until the process exits.
-- **eBPF cgroup observer (`bpf-observe` feature):** For environments with `CAP_BPF` plus `CAP_NET_ADMIN` (or `CAP_SYS_ADMIN`) on unified cgroups, attaches an in-kernel BPF program to the target unit's cgroup v2 hierarchy. It captures `sock_addr` hooks directly in kernel space and streams events to user space over an eBPF ring buffer, eliminating ptrace stop overhead for high-throughput network services.
+- **eBPF cgroup observer (`bpf-observe` feature):** For environments with `CAP_BPF` plus `CAP_NET_ADMIN` (or `CAP_SYS_ADMIN`) on unified cgroups, runs a startup availability preflight (architecture, readable/valid object symbols, cgroup v2 path, effective capabilities) and then attaches an in-kernel BPF program to the target unit's cgroup v2 hierarchy. It captures IPv4/IPv6 cgroup `sock_addr` hooks directly in kernel space and streams events to user space over an eBPF ring buffer, eliminating ptrace stop overhead for high-throughput network services. The release binary and archive include this feature/object; local default Cargo builds keep the feature opt-in. Because the family scope is incomplete, actionable `RestrictAddressFamilies=` output is withheld.
 
 ---
 

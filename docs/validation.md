@@ -30,19 +30,19 @@ Live capture is bounded independently of logging. The default retention budget i
 
 ## eBPF VM qualification (v0.11.0 branch)
 
-On 2026-12-22, the feature-built CLI (, debug build
-SHA-256 ) and the compiled eBPF object (SHA-256 ) were
+On 2026-12-22, the feature-built CLI (`--features bpf-observe`, debug build
+SHA-256 `04f80968f90cf751fd98088ed4f14e9bf3aa1dad50c527e3e68b4885b239130f`) and the compiled eBPF object (SHA-256 `be61257c0d793bb60141e073f22374a42bc6c02b56dfcb342951b73c2c314421`) were
 exercised on the disposable Ubuntu 26.04 reference VM (kernel
-, systemd ) with
-.
+`7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) with
+`scripts/vm-ebpf-matrix.sh`.
 
-Result: . The matrix verified , startup
-preflight refusals (, ,
-, and non-root , all exit 4 with no config),
+Result: `VM_EBPF=PASS`. The matrix verified `bpf-observe --help`, startup
+preflight refusals (`object_missing_or_unreadable`, `object_invalid_or_missing_symbols`,
+`cgroup_not_v2`, and non-root `privilege_missing`, all exit 4 with no config),
 real systemd service-cgroup capture (20 events, service PID and cgroup present,
-, , config
+`execution_context=cgroup_observed`, `evidence_sufficient=false`, config
 withheld), capture-fixture replay, empty-capture inconclusive exit 6, and
- event-loss/truncation exit 6. Cleanup removed probe units and
+`--max-events 1` event-loss/truncation exit 6. Cleanup removed probe units and
 files. This qualifies the current branch's preflight and cgroup capture path on
 one VM; it does not expand the IPv4/IPv6 cgroup sockaddr scope.
 

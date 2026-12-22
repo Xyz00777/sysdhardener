@@ -46,6 +46,24 @@ withheld), capture-fixture replay, empty-capture inconclusive exit 6, and
 files. This qualifies the current branch's preflight and cgroup capture path on
 one VM; it does not expand the IPv4/IPv6 cgroup sockaddr scope.
 
+## Seccomp production VM qualification (v0.11.0 branch)
+
+On 2026-12-22, the feature-built CLI (`--features bpf-observe`, debug build
+SHA-256 `bdcd44d8089f27eb516bf5baab85aa5624f7afaa23bb1eb493a683e5f9f1ced9`) was exercised on the disposable Ubuntu 26.04 reference VM
+(kernel `7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) with
+`scripts/vm-seccomp-production-matrix.sh`.
+
+Result: `VM_SECCOMP_PRODUCTION=PASS`. The matrix verified deny-list and
+allow-list config derivation from complete merged syscall fixtures,
+`SystemCallFilter=~@privileged ...` / `SystemCallFilter=@basic-io read` plus
+`SystemCallArchitectures=native` and `SystemCallErrorNumber=EPERM`,
+`systemd-analyze verify` for both policies, fail-closed refusals with no
+config (`argument_predicate_not_emittable:mmap`, `single_window`, `dropped_events`,
+`known_observation_gaps`, `unknown_syscall_group:@bogus`), `bpf-observe`
+seccomp refusal exit 4, and real systemd service enforcement: baseline
+`unshare(CLONE_NEWNET)` succeeded while under deny-list it returned `EPERM`
+(errno 1) and file write still succeeded. Cleanup removed probe units/files.
+
 ## Kernel-side and fuzz verification
 
 Stable CI stays separate from privileged/nightly work. `.github/workflows/kernel.yml`

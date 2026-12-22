@@ -107,6 +107,10 @@ pub struct ObserveArgs {
     )]
     pub capture_syscalls: bool,
 
+    /// Opt-in production seccomp flags.
+    #[command(flatten)]
+    pub seccomp: crate::cli_seccomp::SeccompFlags,
+
     /// Include per-process pid attribution in the detailed findings when
     /// the evidence was captured live by the observer.
     #[arg(
@@ -189,6 +193,7 @@ impl ObserveArgs {
             self.target_gid,
             self.target_groups.as_deref(),
         )?;
+        self.seccomp.validate()?;
         validate_sink_selection(
             self.no_detailed,
             self.no_concise,

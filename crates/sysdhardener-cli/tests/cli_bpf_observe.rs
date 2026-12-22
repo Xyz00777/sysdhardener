@@ -95,6 +95,35 @@ fn unopenable_cgroup_is_exit_4() {
 }
 
 #[test]
+fn seccomp_mode_is_rejected_before_preflight_or_attach() {
+    let dir = unique_dir("seccomp-reject");
+    let output = Command::new(binary_path())
+        .arg("bpf-observe")
+        .args([
+            "--object",
+            "/nonexistent/object.o",
+            "--cgroup",
+            "/sys/fs/cgroup",
+        ])
+        .args([
+            "--seccomp-mode",
+            "allow-list",
+            "--seccomp-groups",
+            "@basic-io",
+        ])
+        .arg("--output-dir")
+        .arg(&dir)
+        .output()
+        .expect("binary runs");
+    assert_eq!(output.status.code(), Some(4));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("seccomp requires ptrace/fixture syscall evidence"),
+        "unexpected stderr: {stderr}"
+    );
+}
+
+#[test]
 fn missing_required_arg_is_exit_2_usage() {
     let dir = unique_dir("usage");
     let status = Command::new(binary_path())

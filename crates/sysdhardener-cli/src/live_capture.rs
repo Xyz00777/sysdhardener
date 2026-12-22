@@ -51,6 +51,7 @@ pub fn analyze(
     raw_event_log_limit: usize,
     known_gaps: &[&'static str],
     context: EvidenceContext,
+    seccomp: Option<&crate::cli_seccomp::SeccompSelection>,
 ) -> Result<OutputSummary, sysdhardener_core::Error> {
     let visibility = ProcStatusCapabilityProbe.visibility();
     let compatibility = RestrictAddressFamilies::record();
@@ -62,6 +63,8 @@ pub fn analyze(
             "host systemd version resolved; gating directives"
         );
     }
+    let seccomp_options =
+        seccomp.map(|selection| selection.options(host_version.map_or(0, |version| version.major)));
     crate::app::analyze_observed_fixture(
         fixture,
         visibility,
@@ -70,5 +73,6 @@ pub fn analyze(
         host_version,
         known_gaps,
         context,
+        seccomp_options.as_ref(),
     )
 }

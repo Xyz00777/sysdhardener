@@ -25,6 +25,7 @@ pub(crate) fn assess_evidence(
     has_capability_evidence: bool,
     has_filesystem_evidence: bool,
     context: &EvidenceContext,
+    seccomp: crate::evidence::CoverageState,
 ) -> ActionableOutput {
     gate_actionable_output(EvidenceSignals {
         coverage: finding.coverage(),
@@ -36,6 +37,7 @@ pub(crate) fn assess_evidence(
         has_filesystem_evidence,
         process_tree: context.process_tree(),
         target_status: context.target_status(),
+        seccomp,
     })
 }
 

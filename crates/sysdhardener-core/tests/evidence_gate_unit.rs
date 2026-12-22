@@ -22,6 +22,7 @@ const fn complete_signals() -> EvidenceSignals {
         has_filesystem_evidence: false,
         process_tree: CoverageState::NotApplicable,
         target_status: CoverageState::NotApplicable,
+        seccomp: CoverageState::NotApplicable,
     }
 }
 

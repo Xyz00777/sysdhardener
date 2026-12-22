@@ -130,6 +130,19 @@ pub struct SeccompRequest<'a> {
     pub systemd_version: u32,
 }
 
+/// CLI/analysis options for production seccomp derivation.
+#[derive(Debug, Clone, Copy)]
+pub struct SeccompOptions<'a> {
+    /// Requested policy mode.
+    pub mode: SeccompMode,
+    /// Explicitly supplied group list.
+    pub groups: &'a [String],
+    /// Target architecture.
+    pub architecture: &'a str,
+    /// Host systemd major version (0 when unresolved).
+    pub systemd_version: u32,
+}
+
 /// Derived production policy directives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeccompPolicy {

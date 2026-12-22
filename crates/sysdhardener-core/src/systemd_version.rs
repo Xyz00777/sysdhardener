@@ -137,13 +137,14 @@ pub fn directive_introduced_in(directive: &str) -> Option<u32> {
         "ProtectKernelLogs" => Some(244),
         "ProtectClock" => Some(245),
         "ProtectHostname" | "RestrictSUIDSGID" => Some(242),
-        "PrivateDevices" => Some(209),
+        "PrivateDevices" | "SystemCallArchitectures" | "SystemCallErrorNumber" => Some(209),
         "ProtectProc" | "ProcSubset" => Some(247),
         "DeviceAllow" | "DevicePolicy" => Some(208),
         "RestrictNamespaces" => Some(233),
         "LockPersonality" | "IPAddressAllow" | "IPAddressDeny" => Some(235),
         "PrivateIPC" => Some(248),
         "RestrictFileSystems" => Some(250),
+        "SystemCallFilter" => Some(187),
         _ => None,
     }
 }

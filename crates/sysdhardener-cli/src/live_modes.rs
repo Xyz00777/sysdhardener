@@ -93,11 +93,20 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     }
     .with_target_outcome(report_status)
     .with_identity(actual, expected, mismatch, warning);
+    let seccomp_selection = match args.seccomp.selection() {
+        Ok(selection) => selection,
+        Err(message) => {
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: format!("invalid seccomp flags: {message}"),
+            });
+        }
+    };
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
         context,
+        seccomp_selection.as_ref(),
     ) {
         Ok(summary) => summary,
         Err(error) => return crate::app::classify_analysis_error(error),
@@ -177,11 +186,20 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     let context = EvidenceContext::attach_observed()
         .with_process_tree(process_tree)
         .with_identity(actual, expected, mismatch, warning);
+    let seccomp_selection = match args.seccomp.selection() {
+        Ok(selection) => selection,
+        Err(message) => {
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: format!("invalid seccomp flags: {message}"),
+            });
+        }
+    };
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
         sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
         context,
+        seccomp_selection.as_ref(),
     ) {
         Ok(summary) => summary,
         Err(error) => return crate::app::classify_analysis_error(error),

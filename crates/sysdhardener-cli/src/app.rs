@@ -43,7 +43,8 @@ use sysdhardener_core::RestrictAddressFamilies;
 use sysdhardener_core::SystemdVersion;
 use sysdhardener_core::attempt_all_sinks;
 use sysdhardener_core::exit_code_to_u8;
-use sysdhardener_core::run_analysis_from_fixture_with_context;
+use sysdhardener_core::run_analysis_from_fixture_with_context_and_seccomp;
+use sysdhardener_core::run_analysis_with_seccomp;
 use sysdhardener_core::usage_exit_code;
 
 use crate::cli::AnalyzeFixtureArgs;
@@ -68,8 +69,20 @@ pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
         compatibility: &compatibility,
         raw_event_log_limit: args.max_trace_events,
     };
-
-    let summary = match sysdhardener_core::run_analysis(&analysis_input) {
+    let seccomp_selection = match args.seccomp.selection() {
+        Ok(selection) => selection,
+        Err(message) => {
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: format!("invalid seccomp flags: {message}"),
+            });
+        }
+    };
+    let host_major =
+        sysdhardener_core::probe_host_systemd_version().map_or(0, |version| version.major);
+    let seccomp_options = seccomp_selection
+        .as_ref()
+        .map(|selection| selection.options(host_major));
+    let summary = match run_analysis_with_seccomp(&analysis_input, seccomp_options.as_ref()) {
         Ok(summary) => summary,
         Err(error) => {
             // The first failing phase carries the typed
@@ -102,8 +115,9 @@ pub(crate) fn analyze_observed_fixture(
     host_version: Option<SystemdVersion>,
     known_gaps: &[&'static str],
     context: EvidenceContext,
+    seccomp: Option<&sysdhardener_core::SeccompOptions<'_>>,
 ) -> Result<OutputSummary, sysdhardener_core::Error> {
-    let summary = run_analysis_from_fixture_with_context(
+    let summary = run_analysis_from_fixture_with_context_and_seccomp(
         fixture,
         visibility,
         compatibility,
@@ -111,6 +125,7 @@ pub(crate) fn analyze_observed_fixture(
         host_version,
         known_gaps,
         context,
+        seccomp,
     )?;
 
     crate::compat_warn::warn_incompatible_findings(&summary.findings, host_version);

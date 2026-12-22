@@ -39,6 +39,7 @@ pub(crate) mod cli_attach;
 pub(crate) mod cli_identity;
 pub(crate) mod cli_merge;
 pub(crate) mod cli_observe;
+pub(crate) mod cli_seccomp;
 pub(crate) mod compat_warn;
 pub(crate) mod finalize;
 pub(crate) mod live_capture;

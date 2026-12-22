@@ -31,6 +31,8 @@ pub struct EvidenceSignals {
     pub process_tree: CoverageState,
     /// Final target-status evidence.
     pub target_status: CoverageState,
+    /// Seccomp evidence state (`NotApplicable` unless seccomp mode requested).
+    pub seccomp: CoverageState,
 }
 
 const fn coverage_detail(coverage: CoverageQuality) -> &'static str {
@@ -115,6 +117,16 @@ const fn process_tree_detail(state: CoverageState) -> &'static str {
     }
 }
 
+const fn seccomp_detail(state: CoverageState) -> &'static str {
+    match state {
+        CoverageState::Complete => "seccomp evidence complete",
+        CoverageState::Partial => "seccomp evidence incomplete",
+        CoverageState::Unknown => "seccomp evidence unknown",
+        CoverageState::Missing => "seccomp evidence missing",
+        CoverageState::NotApplicable => "no seccomp directive was emitted",
+    }
+}
+
 const fn target_status_detail(state: CoverageState) -> &'static str {
     match state {
         CoverageState::Complete => "target status observed",
@@ -157,8 +169,8 @@ pub fn gate_actionable_output(signals: EvidenceSignals) -> ActionableOutput {
         event_loss_domain(signals.dropped_events, signals.truncated),
         EvidenceDomainStatus::new(
             EvidenceDomain::Syscalls,
-            CoverageState::NotApplicable,
-            "no seccomp directive was emitted",
+            signals.seccomp,
+            seccomp_detail(signals.seccomp),
         ),
     ];
     let actionable = domains.iter().all(|status| status.state().is_sufficient());

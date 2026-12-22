@@ -29,6 +29,7 @@ mod analysis_evidence;
 mod analysis_output;
 mod analysis_recommend;
 mod analysis_restrictions;
+mod analysis_run;
 mod atomic_write;
 mod capability;
 mod capability_evidence;
@@ -76,6 +77,7 @@ mod projection_seam;
 mod recommendation;
 mod report;
 mod schema;
+mod seccomp_findings;
 mod seccomp_production;
 mod seccomp_production_model;
 #[cfg(feature = "seccomp-experimental")]
@@ -100,6 +102,7 @@ pub use aggregate::{
 pub use analysis::{
     AnalysisInput, DEFAULT_RAW_EVENT_LOG_LIMIT, OutputSummary, run_analysis,
     run_analysis_from_fixture, run_analysis_from_fixture_with_context,
+    run_analysis_from_fixture_with_context_and_seccomp, run_analysis_with_seccomp,
 };
 pub use capability::{
     ALL_CAPABILITIES, AMBIENT_CAPABILITIES_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_SOURCE_ID,
@@ -166,6 +169,7 @@ pub use seccomp_production::{
     SeccompMode, SeccompPolicy, SeccompRefusal, SeccompRequest, derive_seccomp_from_fixture,
     derive_seccomp_policy,
 };
+pub use seccomp_production_model::SeccompOptions;
 pub use sink_outcome::{SinkWriteReport, SinkWriteSuccess, attempt_all_sinks};
 pub use sinks::{ConciseFileSink, DetailedFileSink, JsonFileSink};
 pub use source_id::SourceId;

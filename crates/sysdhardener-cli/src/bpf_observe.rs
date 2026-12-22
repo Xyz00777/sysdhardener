@@ -128,6 +128,10 @@ pub struct BpfObserveArgs {
     )]
     pub no_concise: bool,
 
+    /// Opt-in production seccomp flags.
+    #[command(flatten)]
+    pub seccomp: crate::cli_seccomp::SeccompFlags,
+
     /// Include per-process pid attribution in the detailed findings.
     #[arg(
         long = "show-pids",
@@ -175,7 +179,8 @@ impl BpfObserveArgs {
             self.json.as_deref(),
             self.capture_fixture.as_deref(),
             &self.output_dir,
-        )
+        )?;
+        self.seccomp.validate()
     }
 
     /// Return the resolved trace file path.
@@ -204,6 +209,19 @@ impl BpfObserveArgs {
 /// denied) is a processing failure (exit 4).
 #[must_use]
 pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
+    match args.seccomp.selection() {
+        Ok(Some(_)) => {
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: "seccomp requires ptrace/fixture syscall evidence; cgroup eBPF capture covers socket families only".to_owned(),
+            });
+        }
+        Ok(None) => {}
+        Err(message) => {
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: format!("invalid seccomp flags: {message}"),
+            });
+        }
+    }
     let object_bytes = match crate::bpf_preflight::preflight_object(args) {
         Ok(bytes) => bytes,
         Err(outcome) => return outcome,
@@ -278,6 +296,7 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         args.max_trace_events,
         &[],
         EvidenceContext::cgroup_observed(),
+        None,
     ) {
         Ok(summary) => summary,
         Err(error) => return classify_analysis_error(error),

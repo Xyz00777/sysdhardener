@@ -169,6 +169,10 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub no_concise: bool,
 
+    /// Opt-in production seccomp flags.
+    #[command(flatten)]
+    pub seccomp: crate::cli_seccomp::SeccompFlags,
+
     /// Cap on raw event TRACE lines (0 disables).
     #[arg(
         long = "max-trace-events",
@@ -225,7 +229,8 @@ impl AnalyzeFixtureArgs {
             self.json.as_deref(),
             None,
             &self.output_dir,
-        )
+        )?;
+        self.seccomp.validate()
     }
 
     /// Resolve the verbosity dial into a typed

@@ -1,4 +1,8 @@
 //! Helpers for appending captured suffix tokens to decoded events.
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "sibling observer module reuses this helper"
+)]
 
 use std::borrow::ToOwned;
 

@@ -72,11 +72,33 @@ fn release_workflow_matches_the_documented_qualified_target() {
         "attest-build-provenance",
         "--sort=name",
         "--remap-path-prefix",
+        "sigstore/cosign-installer",
+        "verify-reproducible-release.sh",
+        "cosign sign-blob",
+        ".bundle",
     ] {
         assert!(
             RELEASE_WORKFLOW.contains(needle),
             "release workflow missing {needle:?}"
         );
+    }
+    for line in RELEASE_WORKFLOW.lines() {
+        let trimmed = line.trim();
+        if let Some(uses) = trimmed.strip_prefix("- uses: ") {
+            let reference = uses.split_whitespace().next().unwrap_or("");
+            let Some((_, revision)) = reference.split_once('@') else {
+                panic!("workflow action reference lacks @revision: {reference}");
+            };
+            assert_eq!(
+                revision.len(),
+                40,
+                "workflow action must be pinned to a full SHA: {reference}"
+            );
+            assert!(
+                revision.chars().all(|ch| ch.is_ascii_hexdigit()),
+                "workflow action revision must be hex: {reference}"
+            );
+        }
     }
     assert!(
         !RELEASE_WORKFLOW.contains("aarch64-unknown-linux-gnu")

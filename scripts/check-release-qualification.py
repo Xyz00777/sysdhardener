@@ -99,6 +99,7 @@ def main() -> int:
         help="Optional release tarball to verify (checksum, contents, --help/--version)",
     )
     parser.add_argument("--sbom", type=Path, help="Optional SBOM JSON to validate")
+    parser.add_argument("--bundle", type=Path, help="Optional Sigstore bundle file to check for presence")
     args = parser.parse_args()
     target = args.target
     if target not in QUALIFIED_TARGETS:
@@ -113,6 +114,10 @@ def main() -> int:
         verify_artifact(args.artifact)
     if args.sbom is not None:
         verify_sbom(args.sbom)
+    if args.bundle is not None:
+        if not args.bundle.is_file() or args.bundle.stat().st_size == 0:
+            raise SystemExit(f"ERROR: signature bundle missing or empty: {args.bundle}")
+        print(f"signature bundle present: {args.bundle.name} (verify with scripts/verify-release-signature.sh)")
     return 0
 
 

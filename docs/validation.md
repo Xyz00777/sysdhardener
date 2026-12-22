@@ -64,6 +64,20 @@ seccomp refusal exit 4, and real systemd service enforcement: baseline
 `unshare(CLONE_NEWNET)` succeeded while under deny-list it returned `EPERM`
 (errno 1) and file write still succeeded. Cleanup removed probe units/files.
 
+## Cross-mode runtime edge-case VM qualification (v0.11.0 branch)
+
+On 2026-12-22, `scripts/vm-runtime-edge-matrix.sh` was run on the disposable
+Ubuntu 26.04 reference VM with the feature-built CLI (SHA-256 `bdcd44d8089f27eb516bf5baab85aa5624f7afaa23bb1eb493a683e5f9f1ced9`) and
+eBPF object (SHA-256 `be61257c0d793bb60141e073f22374a42bc6c02b56dfcb342951b73c2c314421`). Result: `VM_RUNTIME_EDGE=PASS`.
+
+Verified: observe event-loss/truncation (`--max-events 0`, exit 6,
+`event_loss.truncated=true`, config withheld); attach zero-capture to an idle
+target (exit 6, report preserved, target still alive after detach); eBPF
+zero-capture service (exit 6, report preserved, config withheld); seccomp
+single-window refusal (exit 0, no config, report coverage `syscalls=partial`,
+`evidence_sufficient=false`); all generated report/findings artifacts had mode
+`0600`; probe units/files cleaned up.
+
 ## Kernel-side and fuzz verification
 
 Stable CI stays separate from privileged/nightly work. `.github/workflows/kernel.yml`

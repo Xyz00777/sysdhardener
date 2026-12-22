@@ -55,7 +55,7 @@ into the implemented table.
 
 | Directive group | Status | Required additional evidence | Version constraint |
 | --- | --- | --- | --- |
-| `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Not implemented; deferred research | Complete syscall map, architecture handling, argument-sensitive filtering, and safe seccomp derivation. See [`seccomp-evaluation.md`](seccomp-evaluation.md) for the comparative research and feature-gated prototype; no production output until VM qualification is proven. | Deferred; experimental-only prototype exists behind `seccomp-experimental`. |
+| `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Implemented; explicit opt-in production path | `--seccomp-mode allow-list|deny-list` plus `--seccomp-groups`; requires complete structured syscall evidence, >=2 merged windows, no loss/gaps/unknown args, known architecture syscalls, supported systemd major (259/262), valid groups, and deny-group overlap checks. Allow-list refuses observed argument-sensitive syscalls (`ArgumentPredicateNotEmittable`); deny-list refuses selected groups overlapping observed syscalls. Always emits `SystemCallArchitectures=native` and `SystemCallErrorNumber=EPERM`. | v187+ / v209+ (host gate); experimental prototype remains behind `seccomp-experimental`. |
 
 ## Not safely derivable from syscall observation alone
 

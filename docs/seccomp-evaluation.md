@@ -1,9 +1,22 @@
 # Seccomp Recommendation Safety Evaluation
 
-**Status: experimental research only. `SystemCallFilter=` is not emitted by the
-production recommendation pipeline.** The evaluation prototype is gated behind
-the `seccomp-experimental` Cargo feature and always labels its output
-`ExperimentalOnly` with `production_emittable=false`.
+**Status: production opt-in path implemented; experimental prototype remains
+separate.** Production `SystemCallFilter=`, `SystemCallArchitectures=`, and
+`SystemCallErrorNumber=` output requires explicit CLI opt-in
+(`--seccomp-mode allow-list|deny-list --seccomp-groups ...`) and complete
+structured syscall evidence. The evaluation prototype remains gated behind
+`seccomp-experimental` and always labels its output `ExperimentalOnly` with
+`production_emittable=false`.
+
+Production requires >=2 merged complete windows, zero dropped/truncated events,
+empty known gaps, structured canonical `syscall` metadata on every event, no
+unknown arguments, known architecture syscalls, a closed systemd group table for
+supported systemd majors 259/262, and valid group/deny-overlap checks. Allow-list
+refuses observed argument-sensitive syscalls because systemd `SystemCallFilter=`
+cannot encode argument predicates; deny-list emits `~groups unobserved dangerous
+syscalls`. Both always emit `SystemCallArchitectures=native` and
+`SystemCallErrorNumber=EPERM`, and `bpf-observe` rejects seccomp mode because
+cgroup sockaddr capture does not cover syscalls.
 
 ## Why seccomp is deferred
 

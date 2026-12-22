@@ -47,13 +47,12 @@ const EMITTED_DIRECTIVES: &[&str] = &[
     "IPAddressDeny",
     "PrivateNetwork",
     "RestrictFileSystems",
-];
-
-const UNIMPLEMENTED_GROUPS: &[&str] = &[
     "SystemCallFilter",
     "SystemCallArchitectures",
     "SystemCallErrorNumber",
 ];
+
+const UNIMPLEMENTED_GROUPS: &[&str] = &[];
 
 const NON_DERIVABLE: &[&str] = &[
     "NoNewPrivileges",
@@ -98,10 +97,12 @@ fn unimplemented_and_non_derivable_directives_are_explicit() {
             "non-derivable directive {directive}= must have an explicit matrix row"
         );
     }
-    assert!(
-        MATRIX_DOC.contains("Not implemented"),
-        "planned directives must be labeled Not implemented"
-    );
+    if !UNIMPLEMENTED_GROUPS.is_empty() {
+        assert!(
+            MATRIX_DOC.contains("Not implemented"),
+            "planned directives must be labeled Not implemented"
+        );
+    }
     assert!(
         MATRIX_DOC.contains("Not derivable"),
         "non-derivable directives must be labeled Not derivable"

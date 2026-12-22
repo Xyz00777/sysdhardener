@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0]
+
+- Package `bpf-observe` in release builds with the compiled eBPF object, add startup availability preflight (`architecture`, object symbols, cgroup v2, effective capabilities), and document the observation-mode comparison table. Add `scripts/vm-ebpf-matrix.sh` with fresh reference-VM evidence.
+- Add the opt-in production seccomp path (`--seccomp-mode allow-list|deny-list --seccomp-groups`), complete x86_64/aarch64 syscall catalogs, structured v2 syscall/argument evidence, systemd group validation, `SystemCallArchitectures=native`, `SystemCallErrorNumber=EPERM`, and typed fail-closed refusals. Add production VM and cross-mode runtime edge matrices; the experimental prototype remains separate.
+- Add release signing/provenance controls: pinned GitHub action SHAs, Sigstore cosign bundle generation for checksum/SBOM assets, local signature self-test, and reproducible-release verification step. Remote keyless/attestation execution remains unverified until a captured workflow run; aarch64 and musl remain explicitly refused because target toolchains/VM evidence are unavailable.
+- Update directive/documentation matrices and schema contracts; keep non-derivable directives and automatic host application out of scope.
+
 ## [0.10.0]
 
 - Prepare 0.10.0 release metadata and packaging: deterministic/reproducible archive controls with path remapping, CycloneDX SBOM generation and publication, GitHub build-provenance attestation workflow step, and release qualification artifact/SBOM checks.

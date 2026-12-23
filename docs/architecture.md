@@ -2,7 +2,7 @@
 
 This document is the canonical architecture and design specification for **sysdhardener**, a profiling tool for systemcall-driven hardening of systemd services. It is organized according to the arc42 architectural template, consolidating the core design decisions, runtime models, and component boundaries.
 
-> **Scope and Status:** The repository provides an executable, test-backed Rust implementation: a CLI tool with live process-tree observation (`observe` and `attach`), deterministic fixture analysis (`analyze-fixture`), eBPF cgroup tracing, and automated recommendation generation gated by the host's systemd version. The tool is a **recommendation engine only**: it discovers provisional hardening configurations, but never automatically modifies host service units.
+> **Scope and Status:** The repository provides an executable, test-backed Rust implementation: a CLI tool with live process-tree observation (`observe` and `attach`), deterministic fixture analysis (`analyze-fixture`), eBPF cgroup tracing, and automated recommendation generation gated by the resolved systemd compatibility target. The tool is a **recommendation engine only**: it discovers provisional hardening configurations, but never automatically modifies host service units.
 
 ## Document Map
 
@@ -30,7 +30,7 @@ sysdhardener profiles service execution at the systemcall boundary to produce so
 - **Syscall-driven observation:** Collect low-level syscall events as the primary evidence backbone for service behavior.
 - **Recommendation-only:** Emits configurations for human review and validation; never automatically applies modifications.
 - **Absence semantics:** Treats unobserved operations as validation candidates rather than absolute proof of non-use, annotating findings with explicit confidence, coverage, and contradiction conditions.
-- **Runtime systemd compatibility:** Probes the host's active systemd version and omits directives that the installed systemd release does not support.
+- **Runtime systemd compatibility:** Resolves the compatibility target from an explicit override, fixture metadata, or the host systemd probe and withholds directives without `supported` compatibility.
 - **Deterministic and reproducible:** Validated via deterministic fixtures and tested against a pinned reference environment.
 
 ### 1.2 Non-Goals
@@ -111,7 +111,7 @@ flowchart TD
 - **Software Maintainers:** Analyze test fixtures or staging runs to upstream hardening configurations into package units.
 - **Target Process Tree:** The process and all descendants (threads, forks, execs) monitored during the profiling run.
 - **Linux Kernel:** Supplies `ptrace` stop delivery, `/proc` accounting, cgroup v2 hierarchies, and optional BPF tracepoints.
-- **Host systemd:** Queried at runtime to determine the host's feature level and gate emitted directives accordingly.
+- **Systemd compatibility source:** Resolved from an explicit target override, fixture target metadata, captured systemd metadata, or a runtime probe; captured provenance remains separate from the resolved target.
 
 ---
 
@@ -147,7 +147,7 @@ Hardening often involves disabling capabilities or address families that a servi
 Output presentation separates operational drop-ins from detailed reasoning:
 1. **Concise settings (`hardening.conf`):** A drop-in configuration fragment containing only recommended directives. It begins with **exactly one warning header** stating that settings are provisional and require validation.
 2. **Detailed findings (`findings.txt`):** A human-readable record listing every positive finding and absence candidate, alongside observed syscall counts and risk justifications.
-3. **JSON report (`report.json`, optional):** A versioned machine envelope containing all finding objects, host version metadata, and known observation gaps.
+3. **JSON report (`report.json`, optional):** A versioned machine envelope containing all finding objects, captured kernel/systemd provenance, the resolved target version, and known observation gaps.
 
 ---
 
@@ -180,7 +180,7 @@ flowchart LR
   - `attach`: Attaches to an existing running process tree via `PTRACE_SEIZE`.
   - `bpf-observe`: Optional eBPF cgroup `sock_addr` program for zero-overhead socket tracing.
 - **Evidence Aggregator:** Consumes raw events, deduplicates them by address family or capability, and records event-loss counters.
-- **Version Gate:** Probes `systemd --version` (or `systemctl --version`) and suppresses directives unsupported by the target host.
+- **Version Gate:** Resolves the target from an explicit override, fixture metadata, or the `systemd --version` probe and withholds directives whose compatibility is unsupported or unknown.
 - **Recommendation Engine:** Evaluates observed aggregates against the directive compatibility database (`docs/research.md`) to generate provisional findings.
 - **Output Projection & Sinks:** Writes selected files (`hardening.conf`, `findings.txt`, `report.json`) with independent partial-failure isolation.
 
@@ -210,8 +210,7 @@ The tool attaches externally to an already-running service without altering the 
 The following foundational decisions guide the implementation:
 
 1. **Recommendation Engine Only:** The tool never writes to `/etc/systemd/system/` or modifies running units.
-2. **Dynamic Host Version Gating:** Directives are filtered based on the active systemd
-   version (e.g. `CapabilityBoundingSet=` since v1, `AmbientCapabilities=` since v229, `RestrictAddressFamilies=` since v235, `ProtectSystem=` / `ProtectHome=` since v214, `ProtectControlGroups=` since v232, and `ReadWritePaths=` since v231).
+2. **Dynamic Target Version Gating:** Compatibility is resolved from an explicit target, fixture metadata, captured provenance, or the host probe. Directives are filtered against the resolved target only when compatibility is `supported`; unknown, conflicting, or unsupported targets never authorize output (e.g. `CapabilityBoundingSet=` since v1, `AmbientCapabilities=` since v229, `RestrictAddressFamilies=` since v211, `ProtectSystem=` / `ProtectHome=` since v214, `ProtectControlGroups=` since v232, and `ReadWritePaths=` since v231).
 3. **No Fabrication of Facts:** Systemd directive support and kernel syscall mappings are grounded in authoritative sources (`SRC-01` through `SRC-14`) recorded in [`docs/research.md`](research.md).
 4. **Single Warning Header on Concise Output:** The concise `hardening.conf` begins with a single warning line, followed strictly by directives for ease of consumption.
 5. **Partial Sink Failure Isolation:** If multiple output sinks are requested and one fails (e.g. read-only filesystem for JSON output), remaining files are preserved and the CLI exits with code `5`.
@@ -225,7 +224,7 @@ During initial discovery, several technical questions and boundaries were catalo
 | Topic | Discovery Question | Current Status in Implementation |
 | :--- | :--- | :--- |
 | **Reference Baseline** | Pinned distribution and versions | **Resolved & Verified.** Validated on Ubuntu 26.04 LTS, kernel 7.0, systemd 259, cgroup v2. |
-| **systemd Versioning** | Host compatibility validation | **Resolved & Implemented.** Runtime probe dynamically queries `systemd --version` and gates directives. |
+| **systemd Versioning** | Target compatibility validation | **Resolved & Implemented.** Resolves explicit target overrides, fixture provenance, and the runtime `systemd --version` probe; only supported compatibility authorizes output. |
 | **Observer Modes** | Transient spawn vs. attach | **Resolved & Implemented.** Both `observe` (spawn/`ExecStart=`) and `attach` (side-channel `PTRACE_SEIZE`) are supported. |
 | **eBPF Integration** | BPF feasibility and data sharing | **Resolved & Implemented.** eBPF cgroup program and loader communicate via shared `sysdhardener-wire-format`. |
 | **Aggregator State** | In-memory vs. persistent database | **Resolved & Implemented.** Per-run in-memory aggregation with no background daemon cache. |
@@ -242,5 +241,5 @@ During initial discovery, several technical questions and boundaries were catalo
 - **provisional recommendation:** A candidate configuration derived from observation, requiring human validation before deployment.
 - **absence candidate:** A directive recommending the removal or restriction of a facility because no successful use was observed.
 - **event outcome:** The classification of a syscall attempt (`Success`, `Error`, `Interrupted`, or `Unknown`).
-- **version gate:** The logic that verifies whether the host systemd version supports a given directive before emitting it.
+- **version gate:** The logic that resolves captured provenance and explicit target metadata, classifies directive compatibility, and withholds settings unless compatibility is `supported`.
 - **source identifier (`SRC-NN`):** A stable identifier linking a compatibility rule or syscall mapping to its authoritative documentation source.

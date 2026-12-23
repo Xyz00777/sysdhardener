@@ -19,6 +19,7 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
+host_major=$(systemctl --version | head -n1 | awk '{print $2}')
 [[ -x $binary ]]
 for tool in python3 systemd-analyze journalctl systemctl grep; do
   command -v "$tool" >/dev/null
@@ -90,7 +91,7 @@ cat > "$work/fstype.json" <<'JSON'
 JSON
 
 for name in net privnet fstype; do
-  "$binary" analyze-fixture --emit-config --output-dir "$work/out-$name" --json "$work/out-$name/report.json" "$work/$name.json"
+  "$binary" analyze-fixture --target-systemd-version "$host_major" --emit-config --output-dir "$work/out-$name" --json "$work/out-$name/report.json" "$work/$name.json"
   echo "=== $name drop-in selected directives ==="
   grep -E '^(IPAddressAllow|IPAddressDeny|PrivateNetwork|RestrictFileSystems)=' "$work/out-$name/hardening.conf" || true
 done

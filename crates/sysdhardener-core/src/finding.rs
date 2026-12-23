@@ -150,6 +150,12 @@ impl Finding {
         &self.aggregate_keys
     }
 
+    /// Whether this finding is advisory-only and never emitted as a setting.
+    #[must_use]
+    pub fn is_advisory(&self) -> bool {
+        self.directive == crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE
+    }
+
     /// Tri-state compatibility with the resolved host systemd version.
     #[must_use]
     pub const fn systemd_compatibility(&self) -> SystemdCompatibility {

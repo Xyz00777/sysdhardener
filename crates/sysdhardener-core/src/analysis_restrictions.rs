@@ -50,6 +50,11 @@ pub(crate) fn derive_restrictions(
         host,
     );
     gate_for_host(&mut process_findings, host);
+    if crate::socket_correlation::has_unresolved_external_dependency(fixture.events()) {
+        process_findings.retain(|finding| {
+            !matches!(finding.directive(), "RestrictNamespaces" | "PrivateUsers")
+        });
+    }
     let has_process_restriction = !process_findings.is_empty();
     findings.extend(process_findings);
     let mut network_findings = crate::network_restrictions::derive_network_restrictions(

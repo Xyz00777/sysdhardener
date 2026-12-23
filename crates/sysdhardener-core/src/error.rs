@@ -82,6 +82,18 @@ pub enum Error {
     #[error("cannot merge an empty fixture set")]
     MergeEmpty,
 
+    /// Fixtures with unrelated executable/version provenance were supplied
+    /// to a merge operation.
+    #[error("cannot merge unrelated {field}: {left:?} vs {right:?}")]
+    MergeUnrelatedProvenance {
+        /// Provenance field that differs.
+        field: &'static str,
+        /// First value.
+        left: String,
+        /// Conflicting value.
+        right: String,
+    },
+
     /// Fixtures from different schema generations were supplied to a
     /// merge operation.
     #[error("cannot merge fixture schema versions {left} and {right}")]

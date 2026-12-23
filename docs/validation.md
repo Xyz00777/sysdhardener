@@ -78,6 +78,35 @@ single-window refusal (exit 0, no config, report coverage `syscalls=partial`,
 `evidence_sufficient=false`); all generated report/findings artifacts had mode
 `0600`; probe units/files cleaned up.
 
+## Phase 3-5 reference-VM qualification (2026-12-23)
+
+On 2026-12-23, the feature-built CLI (`--features bpf-observe`, debug build
+SHA-256 `a5244a4bed94b55d3205457372a7066691fcd34d65ca54b5e238a4c529120dae`) and
+compiled eBPF object (SHA-256
+`be61257c0d793bb60141e073f22374a42bc6c02b56dfcb342951b73c2c314421`) were
+exercised on the disposable Ubuntu 26.04 reference VM (kernel
+`7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`).
+
+Results:
+- `VM_RUNTIME_EDGE=PASS`
+- `VM_SECCOMP_PRODUCTION=PASS`
+- `VM_EBPF=PASS`
+- `VM_NEW_DIRECTIVES=PASS`
+- `VM_ENDPOINT_FSTYPE=PASS`
+- `VM_PROCESS_RESTRICTIONS=PASS`
+- Behavior matrix: 18/18 checks passed (Redis + HTTP baseline/hardened/fault/rollback)
+- Live `observe --scenario startup --capture-fixture` recorded `scenario`,
+  `executable`, `duration_ms`, `target_systemd_version`, `capture_kernel_version`,
+  fd tokens, errno tokens, and endpoint tokens; audit reported 8 SD + 41
+  extended assessments with no secret leakage; `policy approve` redacted a
+  synthetic secret from the baseline file and `policy drift` reported unchanged.
+
+VM matrix scripts were corrected to pass `--target-systemd-version` for
+replayed fixtures (matching explicit target resolution) and
+`vm-behavior-matrix.sh` now passes `--emit-config` for generated drop-ins.
+Probe units/files were cleaned up and the reference VM was returned to shut
+off state.
+
 ## Kernel-side and fuzz verification
 
 Stable CI stays separate from privileged/nightly work. `.github/workflows/kernel.yml`

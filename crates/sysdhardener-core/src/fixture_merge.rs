@@ -21,8 +21,13 @@ use crate::schema::SchemaVersion;
 ///
 /// # Errors
 /// Returns [`Error::MergeEmpty`] for no inputs,
-/// [`Error::MergeSchemaIncompatible`] for mixed generations, and
+/// [`Error::MergeSchemaIncompatible`] for mixed generations,
+/// [`Error::MergeUnrelatedProvenance`] for different executables/versions, and
 /// [`Error::EventIdDuplicate`] if rewriting somehow collides.
+#[allow(
+    clippy::too_many_lines,
+    reason = "fixture merge keeps provenance validation, window accounting, event rewriting, and metadata combination in one deterministic pass"
+)]
 pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
     let Some(first) = fixtures.first() else {
         return Err(Error::MergeEmpty);
@@ -38,6 +43,8 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
         });
     }
 
+    check_unrelated_provenance(fixtures)?;
+    let mut windows: Vec<crate::fixture_provenance::WindowMetadata> = Vec::new();
     let mut merged_from: Vec<String> = Vec::new();
     let mut known_gaps: Vec<String> = Vec::new();
     let mut events: Vec<ObservedEvent> = Vec::new();
@@ -49,6 +56,18 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
     let mut last_timestamp = first.last_timestamp.unix_ms();
 
     for (window, fixture) in fixtures.iter().enumerate() {
+        if fixture.seen_events > 0 {
+            for entry in fixture.window_provenance() {
+                let duplicate = windows.iter().any(|seen| {
+                    seen.fixture_id == entry.fixture_id
+                        && seen.first_timestamp_unix_ms == entry.first_timestamp_unix_ms
+                        && seen.last_timestamp_unix_ms == entry.last_timestamp_unix_ms
+                });
+                if !duplicate {
+                    windows.push(entry);
+                }
+            }
+        }
         for id in provenance(fixture) {
             if !merged_from.contains(&id) {
                 merged_from.push(id);
@@ -87,6 +106,11 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
     }
     check_unique_event_ids(&events)?;
 
+    let capture_kernel_version = shared(fixtures, |fixture| fixture.capture_kernel_version.clone());
+    let capture_systemd_version = shared(fixtures, |fixture| fixture.capture_systemd_version);
+    let target_systemd_version = shared(fixtures, |fixture| fixture.target_systemd_version);
+    let executable = shared(fixtures, |fixture| fixture.executable.clone());
+    let executable_version = shared(fixtures, |fixture| fixture.executable_version.clone());
     let id = format!(
         "merged[{}]",
         fixtures
@@ -104,9 +128,58 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
         seen_events,
         dropped_events,
         truncated,
+        capture_kernel_version,
+        capture_systemd_version,
+        target_systemd_version,
+        executable,
+        executable_version,
+        scenario: None,
+        duration_ms: None,
+        windows,
         merged_from,
         known_gaps,
         events,
+    })
+}
+
+fn check_unrelated_provenance(fixtures: &[Fixture]) -> Result<(), Error> {
+    for field in ["executable", "executable_version"] {
+        let mut first: Option<String> = None;
+        for fixture in fixtures {
+            for window in fixture.window_provenance() {
+                let value = if field == "executable" {
+                    window.executable
+                } else {
+                    window.executable_version
+                };
+                let Some(value) = value.filter(|value| !value.trim().is_empty()) else {
+                    continue;
+                };
+                if let Some(left) = first.as_ref() {
+                    if left != &value {
+                        return Err(Error::MergeUnrelatedProvenance {
+                            field,
+                            left: left.clone(),
+                            right: value,
+                        });
+                    }
+                } else {
+                    first = Some(value);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn shared<T: Clone + PartialEq>(
+    fixtures: &[Fixture],
+    get: impl Fn(&Fixture) -> Option<T>,
+) -> Option<T> {
+    let first = get(fixtures.first()?)?;
+    fixtures.iter().skip(1).try_fold(first, |value, fixture| {
+        let other = get(fixture)?;
+        (value == other).then_some(value)
     })
 }
 

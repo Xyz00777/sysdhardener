@@ -75,12 +75,11 @@ fn replacement_is_atomic_and_uses_restrictive_permissions() {
         .mode()
         & 0o777;
     assert_eq!(mode, 0o600, "artifact must be confidential");
-    let leftovers: Vec<_> = fs::read_dir(temp.path())
+    let has_leftovers = fs::read_dir(temp.path())
         .expect("directory")
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
-        .collect();
-    assert!(leftovers.is_empty(), "no temporary files may remain");
+        .any(|entry| entry.file_name().to_string_lossy().contains(".tmp"));
+    assert!(!has_leftovers, "no temporary files may remain");
 }
 
 #[test]

@@ -10,6 +10,7 @@ if [[ $EUID -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
+host_major=$(systemctl --version | head -n1 | awk '{print $2}')
 [[ -x $binary ]]
 for tool in systemd-analyze systemctl redis-server redis-cli python3 curl ss timeout; do
   command -v "$tool" >/dev/null
@@ -119,7 +120,7 @@ run_case() {
   mkdir -- "$out"
   printf '{"schema_version":1,"fixture_id":"%s","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":0,"coverage":"complete","seen_events":1,"dropped_events":0,"events":[{"source_id":"SRC-12","event_id":"socket","timestamp_unix_ms":0,"address_family":"inet","outcome":"success","args":"IPv4 loopback workload"}]}\n' \
     "$service" > "$out/fixture.json"
-  "$binary" analyze-fixture --output-dir "$out" --json "$out/report.json" "$out/fixture.json" > "$out/analysis.log" 2>&1
+  "$binary" analyze-fixture --target-systemd-version "$host_major" --emit-config --output-dir "$out" --json "$out/report.json" "$out/fixture.json" > "$out/analysis.log" 2>&1
   check generated_ipv4_candidate grep -Fxq 'RestrictAddressFamilies=AF_INET' "$out/hardening.conf"
   install -d -- "${dropin%/*}"
   cat > "$unit_root/$unit" <<UNIT

@@ -28,11 +28,42 @@ pub(crate) struct FixtureWireV1 {
     pub(crate) dropped_events: u32,
     #[serde(default)]
     pub(crate) truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_kernel_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_systemd_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target_systemd_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scenario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) windows: Vec<WindowWireV1>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) merged_from: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) known_gaps: Vec<String>,
     pub(crate) events: Vec<EventWireV1>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) struct WindowWireV1 {
+    pub(crate) fixture_id: String,
+    pub(crate) first_timestamp_unix_ms: i64,
+    pub(crate) last_timestamp_unix_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scenario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

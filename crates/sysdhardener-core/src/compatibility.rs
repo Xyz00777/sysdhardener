@@ -59,6 +59,12 @@ pub enum SystemdCompatibility {
 }
 
 impl SystemdCompatibility {
+    /// Whether the directive is verified compatible with the resolved target.
+    #[must_use]
+    pub const fn is_supported(self) -> bool {
+        matches!(self, Self::Supported)
+    }
+
     /// Whether the directive must be withheld from concise output.
     #[must_use]
     pub const fn is_unsupported(self) -> bool {

@@ -20,6 +20,7 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
+host_major=$(systemctl --version | head -n1 | awk '{print $2}')
 [[ -x $binary ]]
 for tool in python3 systemd-analyze journalctl systemctl grep; do
   command -v "$tool" >/dev/null
@@ -70,7 +71,7 @@ cat > "$work/fixture.json" <<'JSON'
 }
 JSON
 
-"$binary" analyze-fixture --emit-config --output-dir "$work/out" --json "$work/out/report.json" "$work/fixture.json"
+"$binary" analyze-fixture --target-systemd-version "$host_major" --emit-config --output-dir "$work/out" --json "$work/out/report.json" "$work/fixture.json"
 echo "=== generated drop-in (selected directives) ==="
 grep -E '^(ProtectKernelModules|ProtectKernelLogs|ProtectClock|ProtectHostname|PrivateTmp|PrivateDevices|ProtectKernelTunables|ProtectProc|ProcSubset|ReadOnlyPaths|UMask|RestrictAddressFamilies)=' "$work/out/hardening.conf"
 for expected in ProtectKernelModules=yes ProtectKernelLogs=yes ProtectClock=yes ProtectHostname=yes \

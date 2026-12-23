@@ -13,23 +13,22 @@ use sysdhardener_core::{
     derive_seccomp_policy, merge_fixtures,
 };
 
-fn event(name: &str, index: usize, args_unknown: bool) -> ObservedEvent {
-    ObservedEvent::new(
-        SourceId::from_static("SRC-12"),
-        format!("e-{name}-{index}"),
-        FixtureTimestamp::from_raw_checked(100 + i64::try_from(index).unwrap()),
-        AddressFamily::Other("syscall"),
-        EventOutcome::Success,
-        format!("{name} family=syscall ret=0"),
-    )
-    .with_syscall_metadata(Some(name.to_owned()), args_unknown)
-}
-
 fn window(id: &str, names: &[&str], coverage: CoverageQuality) -> Fixture {
+    let base = if id == "a" { 100 } else { 1000 };
     let events = names
         .iter()
         .enumerate()
-        .map(|(i, name)| event(name, i, false))
+        .map(|(i, name)| {
+            ObservedEvent::new(
+                SourceId::from_static("SRC-12"),
+                format!("e-{name}-{i}"),
+                FixtureTimestamp::from_raw_checked(base + i64::try_from(i).unwrap()),
+                AddressFamily::Other("syscall"),
+                EventOutcome::Success,
+                format!("{name} family=syscall ret=0"),
+            )
+            .with_syscall_metadata(Some((*name).to_owned()), false)
+        })
         .collect();
     Fixture::from_observation_with_id(id.to_owned(), events, coverage, 0, false)
 }

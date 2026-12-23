@@ -5,7 +5,7 @@
 //! and optional eBPF cgroup tracing (`bpf-observe`),
 //! plus the inherited `--help`/`--version` flags. The
 //! `analyze-fixture` surface provides:
-//! - positional `<FIXTURE>` (path to a v1 fixture envelope);
+//! - positional `<FIXTURE>` (path to a v1 or v2 fixture envelope);
 //! - required `--output-dir <DIR>`;
 //! - opt-in `--json <PATH>` to write the report envelope v2;
 //! - `--no-detailed` / `--no-concise` to drop a default file sink;
@@ -61,7 +61,7 @@ pub struct Cli {
 /// Commands shipped in this deliverable.
 #[derive(Debug, clap::Subcommand)]
 pub enum Commands {
-    /// Analyze a v1 fixture envelope and write the recommendation
+    /// Analyze a fixture envelope (v1 or v2) and write the recommendation
     /// artifacts to `--output-dir` (and optionally `--json`).
     AnalyzeFixture(AnalyzeFixtureArgs),
     /// Observe a real process: spawn the given command under the
@@ -80,6 +80,20 @@ pub enum Commands {
     BpfObserve(crate::bpf_observe::BpfObserveArgs),
     /// Merge multiple v2 capture fixtures into one replayable window.
     MergeFixtures(MergeFixturesArgs),
+    /// Check kernel, permissions, backend, tools, and compatibility readiness.
+    Doctor(crate::cli_ops::DoctorArgs),
+    /// Explain findings, uncertainty, and suppression reasons for a fixture.
+    Explain(crate::cli_ops::ExplainArgs),
+    /// Audit an installed or explicit systemd unit and compare candidate policy.
+    Audit(crate::cli_ops::AuditArgs),
+    /// Convert fixture findings to Markdown, HTML, SARIF, NixOS, or JSON.
+    Report(crate::cli_ops::ReportArgs),
+    /// Compare two fixture snapshots for history/upgrade changes.
+    History(crate::cli_ops::HistoryArgs),
+    /// Aggregate report JSON files into a fleet inventory.
+    Fleet(crate::cli_ops::FleetArgs),
+    /// Manage policy profiles, baselines, and drift checks.
+    Policy(crate::cli_policy::PolicyArgs),
 }
 pub use crate::cli_attach::AttachArgs;
 pub use crate::cli_observe::ObserveArgs;
@@ -118,11 +132,18 @@ pub struct MergeFixturesArgs {
 /// enforces the shape at the boundary. The parser
 /// is a pure DTO: validation that is not a clap parse error
 /// (e.g. "no selected file sink") lives in [`Self::validate`].
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "clap flag fields map directly to mutually independent CLI switches"
+)]
 #[derive(Debug, clap::Args)]
 pub struct AnalyzeFixtureArgs {
-    /// Path to the v1 fixture envelope. Read from disk; rejected
+    /// Path to the fixture envelope (v1 or v2). Read from disk; rejected
     /// with exit code 3 when missing or malformed.
-    #[arg(value_name = "FIXTURE", help = "Path to a v1 fixture envelope (JSON).")]
+    #[arg(
+        value_name = "FIXTURE",
+        help = "Path to a fixture envelope (JSON, schema v1 or v2)."
+    )]
     pub fixture: PathBuf,
 
     /// Output directory for the default file sinks
@@ -153,6 +174,13 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub emit_config: bool,
 
+    /// Return exit code 6 when evidence is insufficient for actionable analysis.
+    #[arg(
+        long = "require-actionable",
+        help = "Fail with exit code 6 when evidence is inconclusive or insufficient."
+    )]
+    pub require_actionable: bool,
+
     /// Drop the default detailed (`<DIR>/findings.txt`) sink.
     #[arg(
         long = "no-detailed",
@@ -168,6 +196,14 @@ pub struct AnalyzeFixtureArgs {
         default_value_t = false
     )]
     pub no_concise: bool,
+
+    /// Explicit target systemd major version for compatibility gating.
+    #[arg(
+        long = "target-systemd-version",
+        value_name = "MAJOR",
+        help = "Explicit target systemd major version used for compatibility gating."
+    )]
+    pub target_systemd_version: Option<u32>,
 
     /// Opt-in production seccomp flags.
     #[command(flatten)]
@@ -206,6 +242,14 @@ pub struct AnalyzeFixtureArgs {
     pub verbose: Vec<String>,
 }
 
+pub(crate) fn validate_target_systemd_version(version: Option<u32>) -> Result<(), String> {
+    if version == Some(0) {
+        Err("--target-systemd-version must be greater than zero".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
 impl AnalyzeFixtureArgs {
     /// Return the resolved trace file path.
     #[must_use]
@@ -222,6 +266,7 @@ impl AnalyzeFixtureArgs {
     /// errors assigned to exit code 2, owned by the binary
     /// boundary.
     pub(crate) fn validate(&self) -> Result<(), String> {
+        validate_target_systemd_version(self.target_systemd_version)?;
         validate_sink_selection(
             self.no_detailed,
             self.no_concise,

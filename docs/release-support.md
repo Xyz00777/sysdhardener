@@ -20,9 +20,9 @@ built or described as best-effort supported.
   README's glibc >= 2.35 statement reflects the Ubuntu 22.04 GitHub Actions
   runner; a locally built Nix binary may link a newer glibc and must not be
   presented as the release artifact's compatibility baseline.
-- Individual hardening directives are runtime-gated by the host systemd version
-  (v211 through v250 for implemented directives); unsupported directives are
-  omitted rather than emitted.
+- Individual hardening directives are runtime-gated by the resolved systemd
+  compatibility target; unresolved, conflicting, or unsupported compatibility
+  withholds directive output.
 - Behavioral validation evidence exists for the disposable Ubuntu 26.04
   reference VM (kernel `7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) and for
   `systemd-analyze verify` syntax checks with systemd 259/262. This is not a

@@ -84,8 +84,8 @@ fn sink_failure_preserves_the_remaining_success() {
     );
     assert_eq!(
         dir_entries(dir.path()),
-        vec!["findings.txt", "report.json"],
-        "no hidden temp residue may survive a partial failure"
+        vec![".sysdhardener-current-run", "findings.txt", "report.json"],
+        "the atomic current-run manifest is retained without temporary residue"
     );
 
     let clean_dir = unique_tempdir("narrative-dual-sink-clean");
@@ -185,21 +185,18 @@ fn binary_surface_exposes_no_auto_apply_or_install_command() {
     let help = run_bin(&[OsStr::new("--help")]);
     assert_eq!(help.code, Some(0), "stderr: {}", help.stderr);
     let names = subcommand_names(&help.stdout);
-    let mut expected = vec![
-        "analyze-fixture",
-        "observe",
-        "attach",
-        "merge-fixtures",
-        "help",
-    ];
+    let mut expected = vec!["analyze-fixture", "observe", "attach", "merge-fixtures"];
     // The eBPF observation mode is compiled only when the feature is
     // enabled; the default binary does not carry it.
     if cfg!(feature = "bpf-observe") {
         expected.insert(3, "bpf-observe");
     }
+    expected.extend([
+        "doctor", "explain", "audit", "report", "history", "fleet", "policy", "help",
+    ]);
     assert_eq!(
         names, expected,
-        "the only subcommands are the analyzer, the observer, the attacher, the fixture merger, clap's help, and (feature-gated) bpf-observe: {names:?}"
+        "the subcommands are the analyzer, observer, attacher, fixture merger, diagnostics/audit commands, clap's help, and (feature-gated) bpf-observe: {names:?}"
     );
 
     let sub_help = run_bin(&[OsStr::new("analyze-fixture"), OsStr::new("--help")]);

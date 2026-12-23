@@ -36,6 +36,7 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
     context: EvidenceContext,
     seccomp: Option<&crate::SeccompOptions<'_>>,
 ) -> Result<OutputSummary, Error> {
+    let resolved_host = fixture.resolved_target_systemd_version(host.map(|v| v.major));
     let bundle = aggregate_evidence(fixture, raw_event_log_limit)?;
     let mut finding = derive_candidate(&bundle, visibility, compatibility)?;
     finding.event_loss.truncated = fixture.truncated();
@@ -56,7 +57,8 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
     );
     let gate = |f: &mut Finding| {
         let introduced = crate::systemd_version::directive_introduced_in(f.directive());
-        f.systemd_compatibility = crate::systemd_version::compatibility_for(host, introduced);
+        f.systemd_compatibility =
+            crate::systemd_version::compatibility_for(resolved_host, introduced);
     };
     gate(&mut finding);
     gate(&mut capability_finding);
@@ -83,7 +85,7 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
         visibility,
         finding.coverage(),
         finding.event_loss(),
-        host,
+        resolved_host,
     );
     findings.extend(restrictions.findings);
     let mut seccomp_state = crate::evidence::CoverageState::NotApplicable;
@@ -93,7 +95,7 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
             options.architecture,
             options.mode,
             options.groups,
-            options.systemd_version,
+            resolved_host.map_or(0, |version| version.major),
         ) {
             Ok(policy) => {
                 seccomp_state = crate::evidence::CoverageState::Complete;
@@ -137,9 +139,14 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
         fixture.dropped_events(),
         fixture.truncated(),
     );
+    let privilege_transitions =
+        crate::privilege_transition::privilege_transitions(fixture.events());
     let report_bytes = serialize_output(
         &findings,
-        host,
+        fixture.capture_kernel_version(),
+        fixture.capture_systemd_version(),
+        resolved_host,
+        &privilege_transitions,
         known_gaps,
         &observed_cgroups,
         &context,
@@ -162,5 +169,6 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
         expected_identity: context.expected_identity().cloned(),
         identity_mismatch: context.identity_mismatch(),
         identity_warning: context.identity_warning(),
+        privilege_transitions,
     })
 }

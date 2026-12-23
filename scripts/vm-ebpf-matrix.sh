@@ -20,6 +20,7 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
+host_major=$(systemctl --version | head -n1 | awk '{print $2}')
 object=$(realpath -- "$4")
 [[ -x $binary ]]
 [[ -r $object ]]
@@ -143,7 +144,7 @@ systemctl reset-failed sysd-ebpf-probe.service 2>/dev/null || true
 
 # 3. Capture-fixture replay.
 set +e
-"$binary" analyze-fixture --output-dir "$work/replay" --json "$work/replay.json" \
+"$binary" analyze-fixture --target-systemd-version "$host_major" --output-dir "$work/replay" --json "$work/replay.json" \
   "$work/fixture.json" >"$work/replay.log" 2>&1
 replay_rc=$?
 set -e

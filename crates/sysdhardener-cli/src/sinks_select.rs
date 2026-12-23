@@ -83,6 +83,8 @@ pub struct SinkSelection<'a> {
     /// Whether the detailed file lists the observed pids
     /// (live-observer mode).
     pub show_pids: bool,
+    /// Return an inconclusive outcome when the central evidence gate refuses.
+    pub require_actionable: bool,
 }
 
 impl<'a> SinkSelection<'a> {
@@ -96,6 +98,7 @@ impl<'a> SinkSelection<'a> {
             emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: false,
+            require_actionable: args.require_actionable,
         }
     }
 
@@ -109,6 +112,7 @@ impl<'a> SinkSelection<'a> {
             emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: args.show_pids,
+            require_actionable: args.require_actionable,
         }
     }
 
@@ -122,6 +126,7 @@ impl<'a> SinkSelection<'a> {
             emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: args.show_pids,
+            require_actionable: args.require_actionable,
         }
     }
 
@@ -136,6 +141,7 @@ impl<'a> SinkSelection<'a> {
             emit_config: args.emit_config,
             json: args.json.as_deref(),
             show_pids: args.show_pids,
+            require_actionable: args.require_actionable,
         }
     }
 
@@ -185,7 +191,11 @@ pub fn build_sinks(
         sinks.push(Box::new(sink));
     }
 
-    if selection.concise_requested() && allow_config && summary.actionability.is_actionable() {
+    if selection.concise_requested()
+        && allow_config
+        && summary.actionability.is_actionable()
+        && summary.concise.has_settings()
+    {
         let path = selection.output_dir.join(CONCISE_FILENAME);
         let sink = ConciseFileSink::from_projection(&path, &summary.concise);
         sinks.push(Box::new(sink));

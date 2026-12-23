@@ -13,6 +13,7 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
+host_major=$(systemctl --version | head -n1 | awk '{print $2}')
 object=$(realpath -- "$4")
 [[ -x $binary && -r $object ]]
 work=/run/sysd-edge-probes
@@ -97,7 +98,7 @@ cat > "$work/seccomp-single.json" <<'JSON'
 {"schema_version":2,"fixture_id":"edge-seccomp","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":1,"coverage":"complete","seen_events":1,"dropped_events":0,"truncated":false,"events":[{"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":0,"address_family":"syscall","outcome":"success","args":"read family=syscall ret=0","syscall":"read"}]}
 JSON
 set +e
-"$binary" analyze-fixture --seccomp-mode allow-list --seccomp-groups @basic-io --emit-config \
+"$binary" analyze-fixture --target-systemd-version "$host_major" --seccomp-mode allow-list --seccomp-groups @basic-io --emit-config \
   --output-dir "$work/seccomp-out" --json "$work/seccomp.json" "$work/seccomp-single.json" \
   >"$work/seccomp.log" 2>&1
 seccomp_rc=$?

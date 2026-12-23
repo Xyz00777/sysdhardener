@@ -6,6 +6,7 @@
     "coverage": "complete",
     "seen_events": 5,
     "dropped_events": 0,
+    "capture_systemd_version": 262,
     "truncated": false,
     "events": [
         {"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":1700000000000,"address_family":"capability","outcome":"success","args":"unshare family=capability ret=0 flags=0x0"},

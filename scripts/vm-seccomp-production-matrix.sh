@@ -15,6 +15,7 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
+host_major=$(systemctl --version | head -n1 | awk '{print $2}')
 [[ -x $binary ]]
 for tool in python3 systemctl systemd-analyze grep; do
   command -v "$tool" >/dev/null
@@ -49,7 +50,7 @@ JSON
 
 # Deny-list policy from complete two-window fixture.
 write_fixture "$work/deny.json" read yes
-"$binary" analyze-fixture --seccomp-mode deny-list --seccomp-groups @privileged \
+"$binary" analyze-fixture --target-systemd-version "$host_major" --seccomp-mode deny-list --seccomp-groups @privileged \
   --emit-config --output-dir "$work/deny-out" --json "$work/deny-report.json" "$work/deny.json" \
   >"$work/deny.log" 2>&1
 [[ -f "$work/deny-out/hardening.conf" ]] || { cat "$work/deny.log" >&2; exit 1; }
@@ -61,7 +62,7 @@ echo "deny_config=PASS"
 
 # Allow-list policy from safe two-window fixture.
 write_fixture "$work/allow.json" read yes
-"$binary" analyze-fixture --seccomp-mode allow-list --seccomp-groups @basic-io \
+"$binary" analyze-fixture --target-systemd-version "$host_major" --seccomp-mode allow-list --seccomp-groups @basic-io \
   --emit-config --output-dir "$work/allow-out" --json "$work/allow-report.json" "$work/allow.json" \
   >"$work/allow.log" 2>&1
 [[ -f "$work/allow-out/hardening.conf" ]] || { cat "$work/allow.log" >&2; exit 1; }
@@ -100,7 +101,7 @@ for pair in "sensitive:mmap:yes:@basic-io:argument_predicate_not_emittable:mmap"
     write_fixture "$work/$label.json" "$syscall" yes 0 getpeername
   fi
   set +e
-  "$binary" analyze-fixture --seccomp-mode allow-list --seccomp-groups "$group" \
+  "$binary" analyze-fixture --target-systemd-version "$host_major" --seccomp-mode allow-list --seccomp-groups "$group" \
     --emit-config --output-dir "$work/$label-out" "$work/$label.json" \
     >"$work/$label.log" 2>&1
   rc=$?

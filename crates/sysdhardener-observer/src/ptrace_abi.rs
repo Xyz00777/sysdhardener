@@ -77,6 +77,7 @@ pub(super) fn capture_entry(
         sockaddr_addr,
         fs_info,
         arg_suffix,
+        socket_fd: crate::live_metadata::socket_fd_arg(syscall, regs.arg0()),
     })
 }
 
@@ -87,10 +88,11 @@ pub(super) fn capture_entry(
 pub(super) fn handle_exit(
     pid: libc::pid_t,
     regs: &SyscallRegs,
-    pending: Option<PendingSyscall>,
     index: usize,
+    state: &mut crate::tracee::TraceeState,
 ) -> Option<ObservedEvent> {
     let retval: i64 = regs.retval();
+    let pending = state.pending.take();
     if let Some(pending) = pending {
         let family: Option<AddressFamily> = pending.family.or_else(|| {
             if retval < 0 {
@@ -103,6 +105,8 @@ pub(super) fn handle_exit(
         });
         let now_ms: i64 = now_unix_ms();
         let cgroup: Option<String> = read_tracee_cgroup(pid);
+        let suffix =
+            crate::live_metadata::exit_suffix(pid, &pending, retval, cgroup.as_deref(), state);
         let fs_ref = pending
             .fs_info
             .as_ref()
@@ -118,24 +122,6 @@ pub(super) fn handle_exit(
             index,
             fs_ref,
         );
-        let fs_suffix = pending
-            .fs_info
-            .as_ref()
-            .map_or_else(String::new, crate::fs_trace::FsCapture::metadata_suffix);
-        let socket_suffix = match pending.syscall {
-            SyscallNumber::Accept
-            | SyscallNumber::RecvFrom
-            | SyscallNumber::GetSockName
-            | SyscallNumber::GetPeerName
-                if retval >= 0 =>
-            {
-                pending.sockaddr_addr.map_or_else(String::new, |addr| {
-                    crate::endpoint::endpoint_suffix(pid, addr)
-                })
-            }
-            _ => String::new(),
-        };
-        let suffix = format!("{fs_suffix}{}{socket_suffix}", pending.arg_suffix);
         if suffix.is_empty() {
             return Some(event);
         }
@@ -263,17 +249,19 @@ mod tests {
             raw.regs[1] = 0xdead_beef;
         }
         let regs = SyscallRegs::from_raw(raw);
-        let pending = Some(PendingSyscall {
+        let mut state = crate::tracee::TraceeState::new();
+        state.pending = Some(PendingSyscall {
             syscall: SyscallNumber::Accept,
             family: None,
             socket_type: None,
             sockaddr_addr: Some(0xdead_beef),
             fs_info: None,
             arg_suffix: String::new(),
+            socket_fd: Some(4),
         });
 
-        let event = handle_exit(1, &regs, pending, 0).expect("event exists");
-        assert!(handle_exit(1, &regs, None, 1).is_none());
+        let event = handle_exit(1, &regs, 0, &mut state).expect("event exists");
+        assert!(handle_exit(1, &regs, 1, &mut state).is_none());
         assert_eq!(event.address_family(), AddressFamily::Other("unknown"));
         assert_eq!(event.outcome(), sysdhardener_core::EventOutcome::Error);
     }

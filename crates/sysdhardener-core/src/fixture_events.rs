@@ -24,6 +24,18 @@ use crate::schema::SchemaVersion;
 use crate::timestamp::FixtureTimestamp;
 
 impl Fixture {
+    /// Whether a capture budget truncated the observation window.
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Fixture identifiers that contributed to this merged envelope.
+    #[must_use]
+    pub fn merged_from(&self) -> &[String] {
+        &self.merged_from
+    }
+
     /// Build a fixture from a live-observed event stream. The live
     /// observer (sibling crate) produces typed events directly; this
     /// constructor wraps them in the envelope shape the aggregator
@@ -84,10 +96,70 @@ impl Fixture {
             seen_events: seen,
             dropped_events,
             truncated,
+            capture_kernel_version: None,
+            capture_systemd_version: None,
+            target_systemd_version: None,
+            executable: None,
+            executable_version: None,
+            scenario: None,
+            duration_ms: None,
+            windows: Vec::new(),
             merged_from: Vec::new(),
             known_gaps: Vec::new(),
             events,
         }
+    }
+
+    /// Attach captured environment provenance to this fixture.
+    #[must_use]
+    pub fn with_capture_metadata(
+        mut self,
+        kernel_version: Option<String>,
+        systemd_version: Option<u32>,
+    ) -> Self {
+        self.capture_kernel_version = kernel_version;
+        self.capture_systemd_version = systemd_version;
+        self
+    }
+
+    /// Record an explicit target systemd major version separately from
+    /// the captured environment.
+    #[must_use]
+    pub const fn with_target_systemd_version(mut self, target_version: Option<u32>) -> Self {
+        self.target_systemd_version = target_version;
+        self
+    }
+
+    /// Captured kernel release string, when known.
+    #[must_use]
+    pub fn capture_kernel_version(&self) -> Option<&str> {
+        self.capture_kernel_version.as_deref()
+    }
+
+    /// Captured host systemd major version, when known.
+    #[must_use]
+    pub const fn capture_systemd_version(&self) -> Option<u32> {
+        self.capture_systemd_version
+    }
+
+    /// Explicit target systemd major version, when supplied.
+    #[must_use]
+    pub const fn target_systemd_version(&self) -> Option<u32> {
+        self.target_systemd_version
+    }
+
+    /// Resolve the target version using an explicit override, recorded
+    /// target, then captured systemd version.
+    #[must_use]
+    pub fn resolved_target_systemd_version(
+        &self,
+        explicit_major: Option<u32>,
+    ) -> Option<crate::systemd_version::SystemdVersion> {
+        explicit_major
+            .or(self.target_systemd_version)
+            .or(self.capture_systemd_version)
+            .filter(|major| *major > 0)
+            .map(|major| crate::systemd_version::SystemdVersion { major })
     }
 
     /// Attach known observation gaps to this fixture.
@@ -101,12 +173,6 @@ impl Fixture {
     #[must_use]
     pub fn known_gaps(&self) -> &[String] {
         &self.known_gaps
-    }
-
-    /// Number of independent windows represented in this envelope.
-    #[must_use]
-    pub fn windows_evaluated(&self) -> usize {
-        self.merged_from.len().max(1)
     }
 
     /// Override the opaque fixture identifier.

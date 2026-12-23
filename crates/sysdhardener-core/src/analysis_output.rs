@@ -31,7 +31,10 @@ pub(crate) fn project_outputs(
 )]
 pub(crate) fn serialize_output(
     findings: &[Finding],
-    host: Option<crate::systemd_version::SystemdVersion>,
+    capture_kernel_version: Option<&str>,
+    capture_systemd_version: Option<u32>,
+    target_systemd_version: Option<crate::systemd_version::SystemdVersion>,
+    privilege_transitions: &[crate::PrivilegeTransition],
     known_gaps: &[&'static str],
     observed_cgroups: &[String],
     context: &EvidenceContext,
@@ -40,7 +43,10 @@ pub(crate) fn serialize_output(
 ) -> Result<Vec<u8>, Error> {
     let report = Report::with_observation(
         findings,
-        host.map(|v| v.major),
+        capture_kernel_version,
+        capture_systemd_version,
+        target_systemd_version.map(|v| v.major),
+        privilege_transitions,
         known_gaps,
         observed_cgroups,
         context,

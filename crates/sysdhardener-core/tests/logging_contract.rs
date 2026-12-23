@@ -80,6 +80,7 @@ const fn input_from<'a>(
         fixture_bytes: bytes,
         visibility,
         compatibility,
+        target_systemd_version: None,
         raw_event_log_limit: limit,
     }
 }

@@ -126,6 +126,30 @@ fn observe_reports_nonzero_target_status_as_inconclusive_exit_six() {
 }
 
 #[test]
+fn require_actionable_turns_insufficient_live_evidence_into_exit_six() {
+    let dir = unique_tempdir("observe-strict-refusal");
+    let normal = Command::new(binary_path())
+        .arg("observe")
+        .arg("--output-dir")
+        .arg(dir.path())
+        .arg("true")
+        .output()
+        .expect("normal observe runs");
+    assert!(normal.status.success());
+    let strict = Command::new(binary_path())
+        .arg("observe")
+        .arg("--output-dir")
+        .arg(dir.path())
+        .arg("--require-actionable")
+        .arg("true")
+        .output()
+        .expect("strict observe runs");
+    assert_eq!(strict.status.code(), Some(6));
+    assert!(dir.path().join("findings.txt").is_file());
+    assert!(String::from_utf8_lossy(&strict.stderr).contains("inconclusive"));
+}
+
+#[test]
 fn observe_with_json_writes_report_envelope() {
     let dir = unique_tempdir("observe-json");
     let json_path = dir.path().join("report.json");

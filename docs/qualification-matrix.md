@@ -1,0 +1,26 @@
+# Runtime Qualification Matrix
+
+Runtime claims remain limited to the recorded evidence; this matrix separates
+tested combinations from explicit exclusions and unqualified targets.
+
+## Tested combinations
+
+| Platform | systemd | Kernel | Result / scope |
+| --- | --- | --- | --- |
+| Ubuntu 26.04 x86_64 (2026-12-23 run, binary SHA-256 `a5244a4bed94b55d3205457372a7066691fcd34d65ca54b5e238a4c529120dae`, eBPF object SHA-256 `be61257c0d793bb60141e073f22374a42bc6c02b56dfcb342951b73c2c314421`) | 259.9-0ubuntu0.1 (`v259.5` baseline evidence also recorded) | 7.0.0-44-generic | Disposable reference-VM matrices all passed: `VM_RUNTIME_EDGE=PASS`, `VM_SECCOMP_PRODUCTION=PASS`, `VM_EBPF=PASS`, `VM_NEW_DIRECTIVES=PASS`, `VM_ENDPOINT_FSTYPE=PASS`, `VM_PROCESS_RESTRICTIONS=PASS`, behavior matrix 18/18 checks. Live `observe` captured scenario/executable/duration/fd/errno/endpoint metadata; `audit` reported 8 SD + 41 extended assessments with secret redaction; `policy approve`/`drift` baseline redaction and unchanged drift passed. |
+| Sandbox syntax checks | 259 and 262 | host kernel | `systemd-analyze verify` syntax checks for generated drop-ins and temporary audit verification. |
+
+## Explicit exclusions / unqualified
+
+- `aarch64` runtime qualification is **unqualified**: no captured aarch64 VM
+  evidence/artifact exists; release qualification explicitly refuses it.
+- `musl` static runtime qualification is **unqualified**: no musl toolchain or
+  VM evidence exists.
+- Older systemd versions below the registry minimums are supported only by
+  feature gating/withholding, not by runtime qualification.
+- No host reload/apply behavior is qualified because the tool is
+  recommendation-only and never reloads or modifies host units.
+
+Qualification requires disposable-VM evidence for the exact
+version/architecture/package combination; missing evidence must remain labeled
+unqualified rather than inferred from syntax checks.

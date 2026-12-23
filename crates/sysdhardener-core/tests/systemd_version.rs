@@ -102,13 +102,12 @@ fn gate_rejects_host_below_introduced_version() {
 
 #[test]
 fn gate_without_host_is_conservative() {
-    // No systemd detected: keep every directive (provisional label).
-    assert!(directive_supported(None, 235));
-    assert!(directive_supported(None, 999));
+    assert!(!directive_supported(None, 235));
+    assert!(!directive_supported(None, 999));
 }
 
 #[test]
-fn known_directives_have_introduced_versions() {
+fn known_directives_have_introduced_versions_part_one() {
     assert_eq!(directive_introduced_in("CapabilityBoundingSet"), Some(1));
     assert_eq!(directive_introduced_in("AmbientCapabilities"), Some(229));
     assert_eq!(
@@ -136,6 +135,10 @@ fn known_directives_have_introduced_versions() {
     assert_eq!(directive_introduced_in("PrivateIPC"), Some(248));
     assert_eq!(directive_introduced_in("RemoveIPC"), Some(232));
     assert_eq!(directive_introduced_in("PrivateUsers"), Some(232));
+}
+
+#[test]
+fn known_directives_have_introduced_versions_part_two() {
     assert_eq!(directive_introduced_in("IPAddressAllow"), Some(235));
     assert_eq!(directive_introduced_in("IPAddressDeny"), Some(235));
     assert_eq!(directive_introduced_in("PrivateNetwork"), Some(1));
@@ -165,6 +168,11 @@ fn fixture_analysis_gates_findings_by_host_version() {
 
     let bytes = std::fs::read("tests/fixtures/happy.json").expect("fixture readable");
     let fixture: Fixture = parse_fixture_v1(&bytes).expect("fixture parses");
+    let bytes_without_host = String::from_utf8(bytes)
+        .expect("fixture is UTF-8")
+        .replace("    \"capture_systemd_version\": 262,\n", "");
+    let unresolved: Fixture =
+        parse_fixture_v1(bytes_without_host.as_bytes()).expect("unresolved fixture parses");
     let compat = RestrictAddressFamilies::record();
 
     let old_host = run_analysis_from_fixture(
@@ -203,9 +211,15 @@ fn fixture_analysis_gates_findings_by_host_version() {
         );
     }
 
-    let no_host =
-        run_analysis_from_fixture(&fixture, Capability::ExpectedRoot, &compat, 10, None, &[])
-            .expect("analysis without host");
+    let no_host = run_analysis_from_fixture(
+        &unresolved,
+        Capability::ExpectedRoot,
+        &compat,
+        10,
+        None,
+        &[],
+    )
+    .expect("analysis without host");
     for finding in &no_host.findings {
         assert_eq!(
             finding.systemd_compatibility(),

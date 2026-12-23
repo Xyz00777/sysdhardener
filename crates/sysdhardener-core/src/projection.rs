@@ -85,6 +85,12 @@ impl ConciseProjection {
     pub fn lines(&self) -> &[String] {
         &self.lines
     }
+
+    /// Whether the projection contains at least one recommended setting.
+    #[must_use]
+    pub const fn has_settings(&self) -> bool {
+        self.lines.len() > 2
+    }
 }
 
 /// Project the detailed findings list into the detailed view.
@@ -126,8 +132,8 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
 ///
 /// The first line is always [`CONCISE_WARNING`]. The remaining
 /// lines are the recommended settings, one per finding, in
-/// canonical family order. A finding whose directive is not
-/// supported by the host's systemd version (when one was detected)
+/// canonical family order. A finding whose directive compatibility
+/// with the resolved target is not [`SystemdCompatibility::Supported`]
 /// is skipped, not errored.
 ///
 /// # Errors
@@ -137,8 +143,8 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
 /// is `Some(index)` for an offending finding (empty recommended
 /// slice) and `None` for an empty input.
 ///
-/// Findings whose compatibility is unsupported are omitted from the
-/// settings; unknown compatibility is retained conservatively.
+/// Findings whose compatibility is unsupported or unknown are omitted
+/// from the settings so unresolved support never authorizes output.
 pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error> {
     if findings.is_empty() {
         return Err(Error::UnlinkedConciseSetting {
@@ -150,7 +156,8 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
     lines.push(CONCISE_WARNING.to_owned());
     lines.push(SERVICE_HEADER.to_owned());
     for (index, finding) in findings.iter().enumerate() {
-        if finding.systemd_compatibility().is_unsupported() {
+        let compatibility = finding.systemd_compatibility();
+        if !compatibility.is_supported() {
             continue;
         }
         if let Some(val) = finding.recommended_value() {
@@ -169,15 +176,10 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
             lines.push(format!("{}=~{}", finding.directive(), tags.join(" ")));
             continue;
         }
-        if finding.directive() == crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE {
-            // AmbientCapabilities=CAP_X: the capabilities to re-grant.
-            // An empty set means "nothing to grant" — skipped.
-            let caps: &[crate::capability::LinuxCapability] = finding.recommended_capabilities();
-            if caps.is_empty() {
-                continue;
-            }
-            let tags: Vec<&str> = caps.iter().map(|c| c.as_str()).collect();
-            lines.push(format!("{}={}", finding.directive(), tags.join(" ")));
+        if finding.is_advisory() {
+            // Successful operations cannot establish whether the target
+            // already held a capability or whether deployment policy permits
+            // granting it. Keep AmbientCapabilities advisory in reports only.
             continue;
         }
         let families: &[AddressFamily] = finding.recommended_families();

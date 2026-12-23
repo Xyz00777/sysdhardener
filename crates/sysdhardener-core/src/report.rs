@@ -25,7 +25,10 @@ use crate::target_status::TargetStatus;
 pub struct Report<'a> {
     schema_version: SchemaVersion,
     findings: &'a [Finding],
-    pub(crate) host_systemd_version: Option<u32>,
+    pub(crate) capture_kernel_version: Option<&'a str>,
+    pub(crate) capture_systemd_version: Option<u32>,
+    pub(crate) target_systemd_version: Option<u32>,
+    pub(crate) privilege_transitions: &'a [crate::PrivilegeTransition],
     pub(crate) known_gaps: &'a [&'a str],
     pub(crate) observed_cgroups: &'a [String],
     pub(crate) execution_context: ExecutionContext,
@@ -46,7 +49,10 @@ impl<'a> Report<'a> {
         Self {
             schema_version: SchemaVersion::v2_report(),
             findings: &[],
-            host_systemd_version: None,
+            capture_kernel_version: None,
+            capture_systemd_version: None,
+            target_systemd_version: None,
+            privilege_transitions: &[],
             known_gaps: &[],
             observed_cgroups: &[],
             execution_context: ExecutionContext::Fixture,
@@ -67,7 +73,10 @@ impl<'a> Report<'a> {
         Self {
             schema_version: SchemaVersion::v2_report(),
             findings,
-            host_systemd_version: None,
+            capture_kernel_version: None,
+            capture_systemd_version: None,
+            target_systemd_version: None,
+            privilege_transitions: &[],
             known_gaps: &[],
             observed_cgroups: &[],
             execution_context: ExecutionContext::Fixture,
@@ -87,7 +96,10 @@ impl<'a> Report<'a> {
     #[allow(clippy::too_many_arguments, reason = "report metadata is explicit")]
     pub fn with_observation(
         findings: &'a [Finding],
-        host: Option<u32>,
+        capture_kernel_version: Option<&'a str>,
+        capture_systemd_version: Option<u32>,
+        target_systemd_version: Option<u32>,
+        privilege_transitions: &'a [crate::PrivilegeTransition],
         known_gaps: &'a [&'a str],
         observed_cgroups: &'a [String],
         context: &EvidenceContext,
@@ -97,7 +109,10 @@ impl<'a> Report<'a> {
         Self {
             schema_version: SchemaVersion::v2_report(),
             findings,
-            host_systemd_version: host,
+            capture_kernel_version,
+            capture_systemd_version,
+            target_systemd_version,
+            privilege_transitions,
             known_gaps,
             observed_cgroups,
             execution_context: context.execution_context(),
@@ -124,10 +139,28 @@ impl<'a> Report<'a> {
         self.findings
     }
 
-    /// The resolved host systemd major version, when probed.
+    /// The kernel release captured with the observations, when known.
     #[must_use]
-    pub const fn host_systemd_version(&self) -> Option<u32> {
-        self.host_systemd_version
+    pub const fn capture_kernel_version(&self) -> Option<&'a str> {
+        self.capture_kernel_version
+    }
+
+    /// The host systemd major version captured with the observations.
+    #[must_use]
+    pub const fn capture_systemd_version(&self) -> Option<u32> {
+        self.capture_systemd_version
+    }
+
+    /// The resolved target systemd major version used for analysis.
+    #[must_use]
+    pub const fn target_systemd_version(&self) -> Option<u32> {
+        self.target_systemd_version
+    }
+
+    /// Recorded identity and capability transition attempts, when present.
+    #[must_use]
+    pub const fn privilege_transitions(&self) -> &[crate::PrivilegeTransition] {
+        self.privilege_transitions
     }
 
     /// The known observation gaps (undelivered syscalls, E-04).
@@ -206,7 +239,10 @@ struct ReportWireV2<'a> {
     event_loss: EventLoss,
     coverage: &'a [EvidenceDomainStatus],
     findings: &'a [Finding],
-    host_systemd_version: Option<u32>,
+    capture_kernel_version: Option<&'a str>,
+    capture_systemd_version: Option<u32>,
+    target_systemd_version: Option<u32>,
+    privilege_transitions: &'a [crate::PrivilegeTransition],
     known_gaps: &'a [&'a str],
     observed_cgroups: &'a [String],
     target_identity: Option<ProcessIdentity>,
@@ -237,7 +273,10 @@ pub fn serialize_report_v2(report: &Report<'_>) -> Result<Vec<u8>, Error> {
         event_loss: report.event_loss,
         coverage: report.coverage,
         findings: report.findings,
-        host_systemd_version: report.host_systemd_version,
+        capture_kernel_version: report.capture_kernel_version,
+        capture_systemd_version: report.capture_systemd_version,
+        target_systemd_version: report.target_systemd_version,
+        privilege_transitions: report.privilege_transitions,
         known_gaps: report.known_gaps,
         observed_cgroups: report.observed_cgroups,
         target_identity: report.target_identity.clone(),

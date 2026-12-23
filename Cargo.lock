@@ -584,6 +584,7 @@ dependencies = [
  "clap",
  "libc",
  "predicates",
+ "serde",
  "serde_json",
  "sysdhardener-bpf-loader",
  "sysdhardener-core",

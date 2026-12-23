@@ -14,46 +14,6 @@
 const README: &str = include_str!("../../../README.md");
 const MATRIX_DOC: &str = include_str!("../../../docs/directive-coverage.md");
 
-const EMITTED_DIRECTIVES: &[&str] = &[
-    "RestrictAddressFamilies",
-    "CapabilityBoundingSet",
-    "AmbientCapabilities",
-    "ProtectSystem",
-    "ProtectHome",
-    "ProtectControlGroups",
-    "ReadWritePaths",
-    "ProtectKernelModules",
-    "ProtectKernelLogs",
-    "ProtectClock",
-    "ProtectHostname",
-    "PrivateTmp",
-    "PrivateDevices",
-    "ProtectKernelTunables",
-    "ProtectProc",
-    "ProcSubset",
-    "ReadOnlyPaths",
-    "UMask",
-    "DeviceAllow",
-    "DevicePolicy",
-    "RestrictNamespaces",
-    "RestrictRealtime",
-    "RestrictSUIDSGID",
-    "LockPersonality",
-    "MemoryDenyWriteExecute",
-    "PrivateIPC",
-    "RemoveIPC",
-    "PrivateUsers",
-    "IPAddressAllow",
-    "IPAddressDeny",
-    "PrivateNetwork",
-    "RestrictFileSystems",
-    "SystemCallFilter",
-    "SystemCallArchitectures",
-    "SystemCallErrorNumber",
-];
-
-const UNIMPLEMENTED_GROUPS: &[&str] = &[];
-
 const NON_DERIVABLE: &[&str] = &[
     "NoNewPrivileges",
     "User",
@@ -70,37 +30,35 @@ fn matrix_contains(doc: &str, directive: &str) -> bool {
 }
 
 #[test]
-fn every_emitted_directive_appears_in_both_matrices() {
-    for directive in EMITTED_DIRECTIVES {
+fn every_registry_directive_appears_in_both_matrices() {
+    let registry = sysdhardener_core::directive_registry();
+    assert!(!registry.is_empty(), "directive registry must not be empty");
+    for spec in registry {
         assert!(
-            matrix_contains(README, directive),
-            "README matrix is missing emitted directive {directive}="
+            matrix_contains(README, spec.name),
+            "README matrix is missing emitted directive {}=",
+            spec.name
         );
         assert!(
-            matrix_contains(MATRIX_DOC, directive),
-            "docs/directive-coverage.md is missing emitted directive {directive}="
+            matrix_contains(MATRIX_DOC, spec.name),
+            "docs/directive-coverage.md is missing emitted directive {}=",
+            spec.name
+        );
+        assert!(
+            MATRIX_DOC.contains(&format!("v{}+", spec.introduced_in)),
+            "docs/directive-coverage.md is missing v{}+ version for {}",
+            spec.introduced_in,
+            spec.name
         );
     }
 }
 
 #[test]
-fn unimplemented_and_non_derivable_directives_are_explicit() {
-    for directive in UNIMPLEMENTED_GROUPS {
-        assert!(
-            matrix_contains(MATRIX_DOC, directive),
-            "unimplemented directive {directive}= must have an explicit matrix row"
-        );
-    }
+fn non_derivable_and_deferred_boundaries_are_explicit() {
     for directive in NON_DERIVABLE {
         assert!(
             matrix_contains(MATRIX_DOC, directive),
             "non-derivable directive {directive}= must have an explicit matrix row"
-        );
-    }
-    if !UNIMPLEMENTED_GROUPS.is_empty() {
-        assert!(
-            MATRIX_DOC.contains("Not implemented"),
-            "planned directives must be labeled Not implemented"
         );
     }
     assert!(
@@ -110,6 +68,10 @@ fn unimplemented_and_non_derivable_directives_are_explicit() {
     assert!(
         MATRIX_DOC.contains("Not safely derivable"),
         "matrix must state the non-derivable boundary"
+    );
+    assert!(
+        !MATRIX_DOC.contains("Planned directives"),
+        "implemented or opt-in directives must not remain under a planned heading"
     );
 }
 

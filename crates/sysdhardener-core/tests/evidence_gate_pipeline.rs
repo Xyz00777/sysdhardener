@@ -20,7 +20,9 @@ use sysdhardener_core::{
 
 fn fixture(path: &str) -> Fixture {
     let bytes = std::fs::read(path).expect("fixture must be readable");
-    parse_fixture_v1(&bytes).expect("fixture must parse")
+    parse_fixture_v1(&bytes)
+        .expect("fixture must parse")
+        .with_target_systemd_version(Some(262))
 }
 
 fn analyze(path: &str, context: EvidenceContext) -> OutputSummary {
@@ -107,8 +109,8 @@ fn complete_fixture_is_actionable_and_records_evidence_metadata() {
         finding
             .get("systemd_compatibility")
             .and_then(serde_json::Value::as_str),
-        Some("unknown"),
-        "an unresolved host must not be reported as supported"
+        Some("supported"),
+        "an explicit supported target must authorize output"
     );
     assert_eq!(
         report

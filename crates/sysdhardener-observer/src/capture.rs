@@ -46,10 +46,10 @@ use std::sync::atomic::Ordering;
 use sysdhardener_core::{BoundedEventBuffer, CaptureLimits, ObservedEvent, ProcessIdentity};
 
 use crate::identity::current_process_identity;
+use crate::live_metadata::init_deadline;
 use crate::ptrace_abi::{capture_entry, handle_exit, read_regs};
 use crate::signal::{
-    FORWARD_SIGNAL, alarm_fired, arm_timer, disarm_timer, handle_forward_flag,
-    install_forward_handlers,
+    FORWARD_SIGNAL, alarm_fired, disarm_timer, handle_forward_flag, install_forward_handlers,
 };
 use crate::spawn::spawn_tracee;
 use crate::tracee::{
@@ -223,20 +223,6 @@ impl Drop for TraceLoopGuard<'_> {
     }
 }
 
-fn init_deadline(
-    duration: Option<std::time::Duration>,
-) -> Result<Option<std::time::Instant>, ObserveError> {
-    duration
-        .map(|d| {
-            let ms: u64 = u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
-            arm_timer(ms);
-            std::time::Instant::now()
-                .checked_add(d)
-                .ok_or_else(|| ObserveError::Wait("duration overflow".to_owned()))
-        })
-        .transpose()
-}
-
 #[allow(
     clippy::too_many_lines,
     reason = "the ptrace wait loop is one state machine; extracting branches obscures the stop transitions"
@@ -371,7 +357,7 @@ pub(super) fn run_trace_loop(
             } else {
                 state.in_syscall = false;
                 let index: usize = usize::try_from(events.seen_events()).unwrap_or(usize::MAX);
-                if let Some(event) = handle_exit(waited, &regs, state.pending.take(), index) {
+                if let Some(event) = handle_exit(waited, &regs, index, state) {
                     events.push(event);
                 }
             }
@@ -384,8 +370,9 @@ pub(super) fn run_trace_loop(
     }
 
     let captured = events.finish();
+    let events = crate::live_endpoint::annotate_endpoint_stability(captured.events);
     Ok(TraceCapture {
-        events: captured.events,
+        events,
         main_status,
         stats: captured.stats,
         interrupted,

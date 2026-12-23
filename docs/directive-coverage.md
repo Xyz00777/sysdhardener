@@ -7,8 +7,9 @@ below with its evidence requirement and systemd version constraint.
 
 The tool remains a **recommendation engine**: it never applies settings to
 host units. A directive is only emitted as an actionable setting when the
-central evidence gate marks the run actionable and the host systemd version
-supports the directive.
+central evidence gate marks the run actionable and the resolved target systemd
+version supports the directive; unresolved or conflicting compatibility never
+authorizes output.
 
 ## Implemented directives (emitted by the engine)
 
@@ -16,8 +17,8 @@ supports the directive.
 | --- | --- | --- | --- | --- |
 | `RestrictAddressFamilies=` | Implemented; actionable output gated | Observed socket address-family events with complete coverage, no unknown/other families, and no event loss. | v211+ | Unknown families are preserved in observed evidence but withhold actionable output. The current cgroup/eBPF mode fails closed for address-family output until its family scope is complete. |
 | `CapabilityBoundingSet=` | Implemented; evidence-classified | Only capabilities with a complete observation mapping that were never observed become drop candidates. Unobservable capabilities (for example audit capabilities) are never drop candidates; observed-but-ambiguous capabilities stay out of the drop list. | v1+ | Requires capability evidence; emitted only when at least one capability-relevant event was observed. |
-| `AmbientCapabilities=` | Implemented; evidence-classified | Only capabilities substantiated by a successful inherently privileged syscall, or `CAP_NET_RAW` from a successful raw/packet socket, become ambient grants. | v229+ | Raw sockets never imply `CAP_NET_ADMIN`; ambiguous observations are never granted. |
-| `ProtectSystem=` | Implemented; actionable output gated | Observed filesystem write paths; complete filesystem evidence. | v214+ (host gate) | `strict` or `full`/`yes` candidates depend on observed system-path writes. |
+| `AmbientCapabilities=` | Advisory finding only; not emitted in generated configuration | A successful operation cannot establish whether the capability was already held or whether effective deployment policy permits a new grant. | v229+ | Raw sockets never imply `CAP_NET_ADMIN`; successful-operation evidence is not an authorization to grant. |
+| `ProtectSystem=` | Implemented; actionable output gated | Observed filesystem write paths; complete filesystem evidence. | v214+ (target gate) | `strict` or `full`/`yes` candidates depend on observed system-path writes. |
 | `ProtectHome=` | Implemented; actionable output gated | Observed reads/writes under `/home`, `/root`, or `/run/user`; complete filesystem evidence. | v214+ (read-only), v231+ for `ReadWritePaths=` exceptions | Home writes on older hosts omit protection rather than blocking observed writes. |
 | `ProtectControlGroups=` | Implemented; actionable output gated | Observed cgroup filesystem writes; complete filesystem evidence. | v232+ | Omitted when writable cgroup files are observed. |
 | `ReadWritePaths=` | Implemented; actionable output gated | Prefix-clustered observed write paths; complete filesystem evidence. | v231+ | Emitted as an exception paired with filesystem isolation when safely scoped. |
@@ -46,16 +47,13 @@ supports the directive.
 | `IPAddressDeny=` | Implemented; endpoint-gated | Emitted as `any` alongside `IPAddressAllow=` when endpoint evidence is complete and non-wildcard. | v235+ | Unknown, missing, wildcard, or mismatched endpoints suppress both IP directives. |
 | `PrivateNetwork=` | Implemented; usage-gated | No active `AF_INET`/`AF_INET6`/`AF_NETLINK`/`AF_PACKET` event; unknown families suppress. | v1+ | `AF_UNIX`-only and capability/filesystem events retain the candidate. |
 | `RestrictFileSystems=` | Implemented; metadata-gated | Every active filesystem event carries captured `fstype` metadata mapped to a known filesystem type. | v250+ | Path-only or unknown filesystem-type metadata suppresses the candidate. When emitted, PrivateUsers= is withheld because systemd 259 fails BPF map creation when both are combined. |
+| `SystemCallFilter=` | Implemented; explicit opt-in production path | `--seccomp-mode allow-list|deny-list` plus `--seccomp-groups`; requires complete structured syscall evidence, >=2 merged windows, no loss/gaps/unknown args, known architecture syscalls, supported systemd major (259/262), valid groups, and deny-group overlap checks. Allow-list refuses observed argument-sensitive syscalls (`ArgumentPredicateNotEmittable`); deny-list refuses selected groups overlapping observed syscalls. | v187+ (target gate) | Experimental prototype remains behind `seccomp-experimental`; production output requires the explicit opt-in flags. |
+| `SystemCallArchitectures=` | Implemented; explicit opt-in production path | Emitted as `native` alongside a produced `SystemCallFilter=` candidate. | v209+ (target gate) | Only emitted with the opt-in production seccomp path. |
+| `SystemCallErrorNumber=` | Implemented; explicit opt-in production path | Emitted as `EPERM` alongside a produced `SystemCallFilter=` candidate. | v209+ (target gate) | Only emitted with the opt-in production seccomp path. |
 
-## Planned directives (not yet implemented)
-
-These directives are **not** emitted. They require an observation mapping,
-compatibility gate, output tests, and runtime validation before they can move
-into the implemented table.
-
-| Directive group | Status | Required additional evidence | Version constraint |
-| --- | --- | --- | --- |
-| `SystemCallFilter=`, `SystemCallArchitectures=`, `SystemCallErrorNumber=` | Implemented; explicit opt-in production path | `--seccomp-mode allow-list|deny-list` plus `--seccomp-groups`; requires complete structured syscall evidence, >=2 merged windows, no loss/gaps/unknown args, known architecture syscalls, supported systemd major (259/262), valid groups, and deny-group overlap checks. Allow-list refuses observed argument-sensitive syscalls (`ArgumentPredicateNotEmittable`); deny-list refuses selected groups overlapping observed syscalls. Always emits `SystemCallArchitectures=native` and `SystemCallErrorNumber=EPERM`. | v187+ / v209+ (host gate); experimental prototype remains behind `seccomp-experimental`. |
+No other directives are currently planned. Deferred and non-derivable groups
+remain listed below; moving any into the implemented table requires an
+observation mapping, compatibility gate, output tests, and runtime validation.
 
 ## Not safely derivable from syscall observation alone
 

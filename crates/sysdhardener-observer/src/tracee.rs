@@ -10,7 +10,7 @@
     reason = "pub(super) markers document the helper module's crate-local intent"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use sysdhardener_core::AddressFamily;
 
@@ -28,6 +28,7 @@ pub(super) struct PendingSyscall {
     pub(super) sockaddr_addr: Option<u64>,
     pub(super) fs_info: Option<crate::fs_trace::FsCapture>,
     pub(super) arg_suffix: String,
+    pub(super) socket_fd: Option<i32>,
 }
 
 /// Per-tracee state: the pending syscall pair and the signal to
@@ -40,6 +41,8 @@ pub(super) struct TraceeState {
     /// A signal to deliver on the next resume (set by the forward
     /// flag, delivered regardless of the stop type).
     pub(super) deliver_signal: libc::c_int,
+    /// Socket descriptors observed as created by or inherited into this tracee.
+    pub(super) socket_fds: BTreeSet<i32>,
 }
 
 impl TraceeState {
@@ -49,6 +52,7 @@ impl TraceeState {
             options_set: false,
             in_syscall: false,
             deliver_signal: 0,
+            socket_fds: BTreeSet::new(),
         }
     }
 }
@@ -131,7 +135,15 @@ pub(super) fn handle_fork_event(
     }
     let child: libc::pid_t = libc::pid_t::try_from(new_pid)
         .map_err(|_| ObserveError::Wait("new child pid overflow".to_owned()))?;
-    tracees.entry(child).or_insert_with(TraceeState::new);
+    let inherited_fds = tracees
+        .get(&waited)
+        .map(|state| state.socket_fds.clone())
+        .unwrap_or_default();
+    tracees.entry(child).or_insert_with(|| {
+        let mut state = TraceeState::new();
+        state.socket_fds = inherited_fds;
+        state
+    });
     if let Some(state) = tracees.get_mut(&waited) {
         resume(waited, state, 0);
     } else {

@@ -32,10 +32,21 @@ fn window(
     truncated: bool,
     gaps: Vec<&str>,
 ) -> Fixture {
+    let base = if id == "a" { 100 } else { 1000 };
     let events = names
         .iter()
         .enumerate()
-        .map(|(i, name)| event(name, i, false))
+        .map(|(i, name)| {
+            ObservedEvent::new(
+                SourceId::from_static("SRC-12"),
+                format!("e-{name}-{i}"),
+                FixtureTimestamp::from_raw_checked(base + i64::try_from(i).unwrap()),
+                AddressFamily::Other("syscall"),
+                EventOutcome::Success,
+                format!("{name} family=syscall ret=0"),
+            )
+            .with_syscall_metadata(Some((*name).to_owned()), false)
+        })
         .collect();
     Fixture::from_observation_with_id(id.to_owned(), events, coverage, dropped, truncated)
         .with_known_gaps(gaps.into_iter().map(ToOwned::to_owned).collect())

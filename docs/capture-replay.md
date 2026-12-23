@@ -26,6 +26,7 @@ Captured fixtures preserve:
 
 - the declared window timestamps and coverage;
 - seen/dropped/truncated capture accounting;
+- captured kernel release and systemd major provenance metadata, kept separate from any explicit target version;
 - source IDs and event order;
 - per-event pid and cgroup attribution;
 - the live-only `capability`, `fs`, and `unknown` address-family tags.
@@ -40,8 +41,18 @@ Replay is the ordinary fixture analyzer:
 sysdhardener analyze-fixture --output-dir ./replay ./windows/startup.json
 ```
 
-The same capture must produce byte-identical report artifacts on every replay.
-Replay does not rerun the target.
+Replay resolves the compatibility target from `--target-systemd-version`, then
+the fixture's `target_systemd_version`, then its captured
+`capture_systemd_version`; it does not fall back to the replay host's systemd
+version for a fixture that records no metadata. Unknown or conflicting
+metadata withholds configuration output. Replay uses the fixture's recorded
+capture visibility rather than degrading complete evidence based on the
+replaying process's UID.
+
+Use `--require-actionable` to make an insufficient or inconclusive replay exit
+with code `6` while still preserving its detailed and JSON reports if
+requested. The same capture must produce byte-identical report artifacts on
+every replay. Replay does not rerun the target.
 
 ## Merge windows
 
@@ -57,6 +68,7 @@ Merge rules:
 
 - all inputs must share the same fixture schema generation;
 - merged events are prefixed with `<window-index>:<fixture-id>:<event-id>`;
+- captured kernel/systemd and target metadata merge only when all windows agree; missing or conflicting metadata becomes unknown;
 - `merged_from` records the contributing fixture IDs;
 - `seen_events`, `dropped_events`, and `truncated` are summed/OR-ed;
 - coverage is the worst input coverage;

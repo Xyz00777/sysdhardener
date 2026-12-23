@@ -180,29 +180,37 @@ pub fn derive_network_restrictions(
         return Vec::new();
     }
     let mut findings = Vec::new();
-    if let EndpointState::Known(ips) = endpoint_state(events)
-        && !ips.is_empty()
-    {
-        let allow = ips
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(" ");
-        if host_supports(host, "IPAddressAllow") {
-            findings.push(make_finding(
-                "IPAddressAllow",
-                allow,
-                effective_coverage,
-                event_loss,
-            ));
-        }
-        if host_supports(host, "IPAddressDeny") {
-            findings.push(make_finding(
-                "IPAddressDeny",
-                "any".to_owned(),
-                effective_coverage,
-                event_loss,
-            ));
+    let endpoint_stability = crate::endpoint_stability::analyze_endpoint_stability(events);
+    if !endpoint_stability.allowlist_permitted() {
+        tracing::debug!(
+            target: "sysdhardener.analysis",
+            stability = ?endpoint_stability.kind,
+            reason = ?endpoint_stability.reason,
+            "IP allow-list withheld due to endpoint rotation or incomplete endpoint evidence"
+        );
+    } else if let EndpointState::Known(ips) = endpoint_state(events) {
+        if !ips.is_empty() {
+            let allow = ips
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(" ");
+            if host_supports(host, "IPAddressAllow") {
+                findings.push(make_finding(
+                    "IPAddressAllow",
+                    allow,
+                    effective_coverage,
+                    event_loss,
+                ));
+            }
+            if host_supports(host, "IPAddressDeny") {
+                findings.push(make_finding(
+                    "IPAddressDeny",
+                    "any".to_owned(),
+                    effective_coverage,
+                    event_loss,
+                ));
+            }
         }
     }
     if private_network_state(events) == NetState::Absent && host_supports(host, "PrivateNetwork") {

@@ -47,6 +47,11 @@ mod event_patch;
 mod fs_meta;
 mod fs_trace;
 mod identity;
+mod live_endpoint;
+#[cfg(test)]
+mod live_endpoint_tests;
+mod live_metadata;
+mod mapping_args;
 mod ptrace_abi;
 mod restriction_args;
 mod signal;

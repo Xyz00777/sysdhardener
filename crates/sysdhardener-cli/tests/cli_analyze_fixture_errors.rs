@@ -135,6 +135,7 @@ fn processing_failure_exits_four_with_no_output_files() {
             "coverage": "complete",
             "seen_events": 2,
             "dropped_events": 0,
+            "capture_systemd_version": 255,
             "events": [
                 {
                     "source_id": "SRC-01",

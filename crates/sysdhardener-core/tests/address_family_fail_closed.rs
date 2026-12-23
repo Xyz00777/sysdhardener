@@ -34,7 +34,8 @@ fn analyze_complete(
     context: EvidenceContext,
 ) -> sysdhardener_core::OutputSummary {
     let count = u32::try_from(events.len()).expect("event count fits u32");
-    let fixture = Fixture::from_observation(events, CoverageQuality::Complete, 0, false);
+    let fixture = Fixture::from_observation(events, CoverageQuality::Complete, 0, false)
+        .with_target_systemd_version(Some(262));
     assert_eq!(fixture.seen_events(), count);
     run_analysis_from_fixture_with_context(
         &fixture,

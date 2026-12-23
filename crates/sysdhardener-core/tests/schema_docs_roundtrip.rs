@@ -102,20 +102,23 @@ fn real_report_json_keys_match_parsed_source_fields() {
     assert_eq!(
         envelope_keys,
         vec![
+            "capture_kernel_version".to_owned(),
+            "capture_systemd_version".to_owned(),
             "coverage".to_owned(),
             "event_loss".to_owned(),
             "evidence_sufficient".to_owned(),
             "execution_context".to_owned(),
             "expected_identity".to_owned(),
             "findings".to_owned(),
-            "host_systemd_version".to_owned(),
             "identity_mismatch".to_owned(),
             "identity_warning".to_owned(),
             "known_gaps".to_owned(),
             "observed_cgroups".to_owned(),
+            "privilege_transitions".to_owned(),
             "schema_version".to_owned(),
             "target_identity".to_owned(),
             "target_status".to_owned(),
+            "target_systemd_version".to_owned(),
         ],
         "envelope keys must match ReportWireV2"
     );

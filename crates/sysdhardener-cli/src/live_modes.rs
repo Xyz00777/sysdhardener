@@ -1,5 +1,6 @@
 //! Application logic for the live `observe` and `attach` subcommands.
 
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -14,15 +15,33 @@ use sysdhardener_observer::observe_pid_with_limits_and_options;
 use crate::cli_attach::AttachArgs;
 use crate::cli_identity::{assess_identity, expected_identity, warn_identity};
 use crate::cli_observe::ObserveArgs;
+use crate::cli_seccomp::SeccompSelection;
+use crate::finalize::{
+    abandon_on_failure, finalize_summary, ownership_failure, prepare_output_run, processing_failure,
+};
 use crate::sinks_select::SinkSelection;
+
+fn select_seccomp(
+    output_dir: &Path,
+    selection: Result<Option<SeccompSelection>, String>,
+) -> Result<Option<SeccompSelection>, ProcessOutcome> {
+    selection.map_err(|message| {
+        processing_failure(output_dir, format!("invalid seccomp flags: {message}"))
+    })
+}
 
 /// Run one `observe` invocation: spawn the command under ptrace, capture
 /// its syscalls, analyze the evidence, and write the selected sinks.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the observe flow keeps capture, identity context, fixture provenance, analysis, and sink finalization explicit"
+)]
 pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
+    if let Err(error) = prepare_output_run(&args.output_dir) {
+        return ownership_failure(&error);
+    }
     let Some((program, rest)) = args.command.split_first() else {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-            context: "observe requires a COMMAND argument".to_owned(),
-        });
+        return processing_failure(&args.output_dir, "observe requires a COMMAND argument");
     };
     let mut command = Command::new(program);
     command.args(rest);
@@ -38,9 +57,10 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     ) {
         Ok(identity) => identity,
         Err(message) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("invalid target identity: {message}"),
-            });
+            return processing_failure(
+                &args.output_dir,
+                format!("invalid target identity: {message}"),
+            );
         }
     };
 
@@ -56,9 +76,7 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     ) {
         Ok(observation) => observation,
         Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("observer failed: {error}"),
-            });
+            return processing_failure(&args.output_dir, format!("observer failed: {error}"));
         }
     };
     crate::target_status::report(observation.target_status());
@@ -83,6 +101,13 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         events,
         stats,
         false,
+    )
+    .with_target_systemd_version(args.target_systemd_version)
+    .with_provenance(
+        Some(program.clone()),
+        None,
+        args.scenario.clone(),
+        Some(args.duration_ms),
     );
     let (mismatch, warning) = assess_identity(actual.as_ref(), expected.as_ref());
     warn_identity(actual.as_ref(), expected.as_ref(), mismatch, warning);
@@ -93,13 +118,9 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     }
     .with_target_outcome(report_status)
     .with_identity(actual, expected, mismatch, warning);
-    let seccomp_selection = match args.seccomp.selection() {
+    let seccomp_selection = match select_seccomp(&args.output_dir, args.seccomp.selection()) {
         Ok(selection) => selection,
-        Err(message) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("invalid seccomp flags: {message}"),
-            });
-        }
+        Err(outcome) => return outcome,
     };
     let summary = match crate::live_capture::analyze(
         &fixture,
@@ -109,10 +130,15 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         seccomp_selection.as_ref(),
     ) {
         Ok(summary) => summary,
-        Err(error) => return crate::app::classify_analysis_error(error),
+        Err(error) => {
+            return abandon_on_failure(
+                &args.output_dir,
+                crate::app::classify_analysis_error(error),
+            );
+        }
     };
 
-    crate::finalize::finalize_summary(
+    finalize_summary(
         &summary,
         &SinkSelection::from_observe(args),
         args.capture_fixture.as_deref().map(|path| (path, &fixture)),
@@ -123,10 +149,11 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
 /// Run one `attach` invocation: attach to an existing process tree,
 /// capture its syscalls, analyze the evidence, and write the selected sinks.
 pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
+    if let Err(error) = prepare_output_run(&args.output_dir) {
+        return ownership_failure(&error);
+    }
     let Ok(pid) = i32::try_from(args.pid) else {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-            context: "pid does not fit in pid_t".to_owned(),
-        });
+        return processing_failure(&args.output_dir, "pid does not fit in pid_t");
     };
     let duration = args.duration_ms.map(Duration::from_millis);
     let limits = CaptureLimits::new(args.max_events, args.max_bytes, duration);
@@ -136,9 +163,7 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     let observation = match observe_pid_with_limits_and_options(pid, limits, options) {
         Ok(observation) => observation,
         Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("attach failed: {error}"),
-            });
+            return processing_failure(&args.output_dir, format!("attach failed: {error}"));
         }
     };
     let stats = observation.stats();
@@ -158,12 +183,17 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
         "independent observation complete"
     );
 
+    let executable = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .map(|path| path.display().to_string());
     let fixture = crate::live_capture::ptrace_fixture(
         crate::live_capture::window_id(args.capture_fixture.as_deref(), "attach-observer"),
         events,
         stats,
         true,
-    );
+    )
+    .with_target_systemd_version(args.target_systemd_version)
+    .with_provenance(executable, None, args.scenario.clone(), args.duration_ms);
     let default_groups = actual
         .as_ref()
         .map(|identity| identity.groups().to_vec())
@@ -176,9 +206,10 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     ) {
         Ok(identity) => identity,
         Err(message) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("invalid target identity: {message}"),
-            });
+            return processing_failure(
+                &args.output_dir,
+                format!("invalid target identity: {message}"),
+            );
         }
     };
     let (mismatch, warning) = assess_identity(actual.as_ref(), expected.as_ref());
@@ -186,13 +217,9 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     let context = EvidenceContext::attach_observed()
         .with_process_tree(process_tree)
         .with_identity(actual, expected, mismatch, warning);
-    let seccomp_selection = match args.seccomp.selection() {
+    let seccomp_selection = match select_seccomp(&args.output_dir, args.seccomp.selection()) {
         Ok(selection) => selection,
-        Err(message) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("invalid seccomp flags: {message}"),
-            });
-        }
+        Err(outcome) => return outcome,
     };
     let summary = match crate::live_capture::analyze(
         &fixture,
@@ -202,10 +229,15 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
         seccomp_selection.as_ref(),
     ) {
         Ok(summary) => summary,
-        Err(error) => return crate::app::classify_analysis_error(error),
+        Err(error) => {
+            return abandon_on_failure(
+                &args.output_dir,
+                crate::app::classify_analysis_error(error),
+            );
+        }
     };
 
-    crate::finalize::finalize_summary(
+    finalize_summary(
         &summary,
         &SinkSelection::from_attach(args),
         args.capture_fixture.as_deref().map(|path| (path, &fixture)),

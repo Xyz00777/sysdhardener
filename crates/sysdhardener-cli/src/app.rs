@@ -31,13 +31,11 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use sysdhardener_core::AnalysisInput;
-use sysdhardener_core::CapabilityProbe;
 use sysdhardener_core::CompatibilityRecord;
 use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::Fixture;
 use sysdhardener_core::OutputSink;
 use sysdhardener_core::OutputSummary;
-use sysdhardener_core::ProcStatusCapabilityProbe;
 use sysdhardener_core::ProcessOutcome;
 use sysdhardener_core::RestrictAddressFamilies;
 use sysdhardener_core::SystemdVersion;
@@ -56,32 +54,43 @@ use crate::sinks_select::SinkSelection;
 /// no `tracing-subscriber` installation; the caller (`main.rs`)
 /// owns the boundary.
 pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
+    if let Err(error) = crate::finalize::prepare_output_run(&args.output_dir) {
+        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::OutputDirUnavailable {
+            context: format!("cannot establish output-run ownership: {error}"),
+        });
+    }
     let fixture_bytes = match load_fixture_bytes(&args.fixture) {
         Ok(bytes) => bytes,
-        Err(outcome) => return outcome,
+        Err(outcome) => {
+            crate::finalize::abandon_output_run(&args.output_dir);
+            return outcome;
+        }
     };
 
-    let visibility = ProcStatusCapabilityProbe.visibility();
+    // Fixture evidence records capture visibility. The replay process's
+    // current UID does not change what the fixture captured.
+    let visibility = sysdhardener_core::Capability::ExpectedRoot;
     let compatibility = RestrictAddressFamilies::record();
     let analysis_input = AnalysisInput {
         fixture_bytes: &fixture_bytes,
         visibility,
         compatibility: &compatibility,
+        target_systemd_version: args.target_systemd_version,
         raw_event_log_limit: args.max_trace_events,
     };
     let seccomp_selection = match args.seccomp.selection() {
         Ok(selection) => selection,
         Err(message) => {
+            crate::finalize::abandon_output_run(&args.output_dir);
             return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
                 context: format!("invalid seccomp flags: {message}"),
             });
         }
     };
-    let host_major =
-        sysdhardener_core::probe_host_systemd_version().map_or(0, |version| version.major);
+    let target_major = args.target_systemd_version.unwrap_or(0);
     let seccomp_options = seccomp_selection
         .as_ref()
-        .map(|selection| selection.options(host_major));
+        .map(|selection| selection.options(target_major));
     let summary = match run_analysis_with_seccomp(&analysis_input, seccomp_options.as_ref()) {
         Ok(summary) => summary,
         Err(error) => {
@@ -93,6 +102,7 @@ pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
             // `run_analysis` already logged the phase at ERROR
             // and returned the typed error; the binary maps
             // the error to exit 3 or 4.
+            crate::finalize::abandon_output_run(&args.output_dir);
             return classify_analysis_error(error);
         }
     };
@@ -112,7 +122,7 @@ pub(crate) fn analyze_observed_fixture(
     visibility: sysdhardener_core::Capability,
     compatibility: &CompatibilityRecord,
     raw_event_log_limit: usize,
-    host_version: Option<SystemdVersion>,
+    target_version: Option<SystemdVersion>,
     known_gaps: &[&'static str],
     context: EvidenceContext,
     seccomp: Option<&sysdhardener_core::SeccompOptions<'_>>,
@@ -122,13 +132,13 @@ pub(crate) fn analyze_observed_fixture(
         visibility,
         compatibility,
         raw_event_log_limit,
-        host_version,
+        target_version,
         known_gaps,
         context,
         seccomp,
     )?;
 
-    crate::compat_warn::warn_incompatible_findings(&summary.findings, host_version);
+    crate::compat_warn::warn_incompatible_findings(&summary.findings, target_version);
 
     Ok(summary)
 }
@@ -177,7 +187,8 @@ pub(crate) const fn classify_analysis_error(error: sysdhardener_core::Error) -> 
         | E::JsonSyntax { .. }
         | E::JsonShape(_)
         | E::MergeEmpty
-        | E::MergeSchemaIncompatible { .. } => ProcessOutcome::InvalidInput(error),
+        | E::MergeSchemaIncompatible { .. }
+        | E::MergeUnrelatedProvenance { .. } => ProcessOutcome::InvalidInput(error),
         E::ReportSerialize(_)
         | E::ReportFieldMissing { .. }
         | E::OutputDirUnavailable { .. }

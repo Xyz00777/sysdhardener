@@ -19,9 +19,10 @@ use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::ProcessOutcome;
 
 use crate::app::classify_analysis_error;
-use crate::finalize::finalize_summary;
+use crate::finalize::{abandon_on_failure, finalize_summary, processing_failure};
 use crate::sinks_select::SinkSelection;
-use crate::tracing_init::Verbosity;
+
+const EBPF_SECCOMP_REFUSAL: &str = "seccomp requires ptrace/fixture syscall evidence; cgroup eBPF capture covers socket families only";
 
 /// Argument set for `sysdhardener bpf-observe`.
 ///
@@ -112,6 +113,13 @@ pub struct BpfObserveArgs {
     )]
     pub emit_config: bool,
 
+    /// Return exit code 6 when evidence is insufficient for actionable analysis.
+    #[arg(
+        long = "require-actionable",
+        help = "Fail with exit code 6 when evidence is inconclusive or insufficient."
+    )]
+    pub require_actionable: bool,
+
     /// Drop the default detailed sink.
     #[arg(
         long = "no-detailed",
@@ -127,6 +135,22 @@ pub struct BpfObserveArgs {
         default_value_t = false
     )]
     pub no_concise: bool,
+
+    /// Explicit target systemd major version for compatibility gating.
+    #[arg(
+        long = "target-systemd-version",
+        value_name = "MAJOR",
+        help = "Explicit target systemd major version used for compatibility gating."
+    )]
+    pub target_systemd_version: Option<u32>,
+
+    /// Scenario label for this observation window.
+    #[arg(
+        long = "scenario",
+        value_name = "NAME",
+        help = "Scenario label recorded in fixture provenance (startup, normal, maintenance, recovery, shutdown)."
+    )]
+    pub scenario: Option<String>,
 
     /// Opt-in production seccomp flags.
     #[command(flatten)]
@@ -169,69 +193,40 @@ pub struct BpfObserveArgs {
     pub verbose: Vec<String>,
 }
 
-impl BpfObserveArgs {
-    /// Business-level sink validation (mirrors the other commands).
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        crate::sinks_select::validate_sink_selection(
-            self.no_detailed,
-            self.no_concise,
-            self.emit_config,
-            self.json.as_deref(),
-            self.capture_fixture.as_deref(),
-            &self.output_dir,
-        )?;
-        self.seccomp.validate()
-    }
-
-    /// Return the resolved trace file path.
-    #[must_use]
-    pub(crate) fn trace_file_path(&self, verbosity: Verbosity) -> Option<PathBuf> {
-        self.trace_file.clone().or_else(|| {
-            (verbosity == Verbosity::Trace).then(|| self.output_dir.join("raw-events.log"))
-        })
-    }
-
-    /// Resolve the verbosity dial.
-    #[must_use]
-    pub(crate) fn verbosity(&self) -> (Verbosity, Option<&str>) {
-        self.verbose
-            .first()
-            .map_or((Verbosity::Default, None), |raw| {
-                crate::tracing_init::parse_verbosity(raw.as_str())
-            })
-    }
-}
-
 /// Run one `bpf-observe` invocation.
 ///
 /// The eBPF attach requires root/`CAP_BPF` and a BPF-enabled kernel;
 /// any loader failure (object unreadable, garbage object, attach
 /// denied) is a processing failure (exit 4).
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the eBPF observation flow keeps preflight, capture, fixture construction, analysis, and sink finalization explicit"
+)]
 pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     match args.seccomp.selection() {
-        Ok(Some(_)) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: "seccomp requires ptrace/fixture syscall evidence; cgroup eBPF capture covers socket families only".to_owned(),
-            });
-        }
+        Ok(Some(_)) => return processing_failure(&args.output_dir, EBPF_SECCOMP_REFUSAL),
         Ok(None) => {}
         Err(message) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("invalid seccomp flags: {message}"),
-            });
+            return processing_failure(
+                &args.output_dir,
+                format!("invalid seccomp flags: {message}"),
+            );
         }
     }
     let object_bytes = match crate::bpf_preflight::preflight_object(args) {
         Ok(bytes) => bytes,
-        Err(outcome) => return outcome,
+        Err(outcome) => return abandon_on_failure(&args.output_dir, outcome),
     };
+    if let Err(error) = crate::finalize::prepare_output_run(&args.output_dir) {
+        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::OutputDirUnavailable {
+            context: format!("cannot establish output-run ownership: {error}"),
+        });
+    }
     let cgroup_file = match std::fs::File::open(&args.cgroup) {
         Ok(file) => file,
         Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("failed to open cgroup: {error}"),
-            });
+            return processing_failure(&args.output_dir, format!("failed to open cgroup: {error}"));
         }
     };
 
@@ -243,9 +238,7 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     ) {
         Ok(batch) => batch,
         Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("bpf observer failed: {error}"),
-            });
+            return processing_failure(&args.output_dir, format!("bpf observer failed: {error}"));
         }
     };
     let normalized_cgroup = sysdhardener_core::normalize_path(&args.cgroup);
@@ -284,12 +277,21 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     } else {
         CoverageQuality::Complete
     };
-    let fixture = sysdhardener_core::Fixture::from_observation_with_id(
-        crate::live_capture::window_id(args.capture_fixture.as_deref(), "cgroup-observer"),
-        captured.events,
-        coverage,
-        dropped_events,
-        truncated,
+    let fixture = crate::live_capture::with_capture_metadata(
+        sysdhardener_core::Fixture::from_observation_with_id(
+            crate::live_capture::window_id(args.capture_fixture.as_deref(), "cgroup-observer"),
+            captured.events,
+            coverage,
+            dropped_events,
+            truncated,
+        ),
+    )
+    .with_target_systemd_version(args.target_systemd_version)
+    .with_provenance(
+        Some(args.cgroup.display().to_string()),
+        None,
+        args.scenario.clone(),
+        Some(args.duration_ms),
     );
     let summary = match crate::live_capture::analyze(
         &fixture,
@@ -299,7 +301,7 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         None,
     ) {
         Ok(summary) => summary,
-        Err(error) => return classify_analysis_error(error),
+        Err(error) => return abandon_on_failure(&args.output_dir, classify_analysis_error(error)),
     };
 
     finalize_summary(

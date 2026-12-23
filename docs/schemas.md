@@ -22,6 +22,14 @@ the input boundary and map to exit code 3.
 | `seen_events` | integer | yes | Must equal `events.length`. |
 | `dropped_events` | integer | yes | v1: must not exceed `seen_events`. v2: may exceed it after a live capture budget drops events. |
 | `truncated` | boolean | v2 yes | A capture budget truncated the window. Defaults to `false` when omitted on input. |
+| `capture_kernel_version` | string | no | Observed kernel release captured with the fixture, if available. |
+| `capture_systemd_version` | integer | no | Observed systemd major version captured with the fixture, if available. |
+| `target_systemd_version` | integer | no | Explicit target systemd major version selected by the operator, if any. |
+| `executable` | string | no | Observed target executable path/name, when recorded. |
+| `executable_version` | string | no | Observed target executable version, when recorded. |
+| `scenario` | string | no | Capture scenario label (for example `startup`, `normal`, `maintenance`, `recovery`, `shutdown`). |
+| `duration_ms` | integer | no | Explicit observation duration in milliseconds, when recorded. |
+| `windows` | array of objects | no | v2 merged-window provenance entries (`fixture_id`, timestamps, scenario, executable/version, duration). |
 | `merged_from` | array of strings | no | v2 only. Fixture IDs that contributed to a merge. |
 | `known_gaps` | array of strings | no | v2 only. Known observation gaps carried from capture/merge. |
 | `events` | array | yes | Events in wire order. |
@@ -65,7 +73,10 @@ The JSON report is output-only and is written with `--json`. This build emits
 | `event_loss` | object | yes | Captured and dropped event counts, plus capture truncation. |
 | `coverage` | array | yes | Per-domain evidence coverage. |
 | `findings` | array | yes | Provisional findings. |
-| `host_systemd_version` | integer or null | no | Detected host major version, if available. |
+| `capture_kernel_version` | string or null | no | Observed kernel release captured with the evidence, if available. |
+| `capture_systemd_version` | integer or null | no | Observed systemd major version captured with the evidence, if available. |
+| `target_systemd_version` | integer or null | no | Explicit target systemd major version used for compatibility, if any. |
+| `privilege_transitions` | array of objects | yes | Recorded identity/capability transition attempts (`syscall`, `kind`, `outcome`); provenance only, never grants. |
 | `known_gaps` | array of strings | yes | Undelivered or otherwise known observation gaps. |
 | `observed_cgroups` | array of strings | yes | Sorted, deduplicated observed cgroups. |
 | `target_identity` | object or null | no | Actual observed effective UID/GID and supplementary groups. |
@@ -158,8 +169,10 @@ consumers must move to `schema_version: 2`:
   `systemd_compatibility`; an unresolved host is `unknown`, never `supported`;
 - `execution_context`, `target_status`, per-domain `coverage`, run-level
   `event_loss`, and `evidence_sufficient` are new envelope fields;
-- `findings`, `known_gaps`, `observed_cgroups`, and `host_systemd_version`
-  keep their prior meanings.
+- `findings`, `known_gaps`, and `observed_cgroups` keep their prior meanings;
+- `host_systemd_version` is replaced by `capture_kernel_version`,
+  `capture_systemd_version`, and `target_systemd_version` so captured
+  provenance and the resolved compatibility target remain distinct.
 
 Unsupported report schema versions are rejected with the typed
 `SchemaUnknown` error (exit code 3).

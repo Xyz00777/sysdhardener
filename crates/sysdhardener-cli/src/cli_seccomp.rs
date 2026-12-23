@@ -72,7 +72,7 @@ impl SeccompFlags {
 }
 
 impl SeccompSelection {
-    /// Build core options for the host systemd major version.
+    /// Build core options for the resolved target systemd major version.
     #[must_use]
     pub fn options(&self, systemd_version: u32) -> SeccompOptions<'_> {
         SeccompOptions {

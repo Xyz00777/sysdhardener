@@ -31,18 +31,27 @@ pub fn ptrace_fixture(
     } else {
         CoverageQuality::Complete
     };
-    Fixture::from_observation_with_id(
-        id,
-        events,
-        coverage,
-        stats.dropped_events(),
-        stats.limit_hit().is_some(),
+    with_capture_metadata(
+        Fixture::from_observation_with_id(
+            id,
+            events,
+            coverage,
+            stats.dropped_events(),
+            stats.limit_hit().is_some(),
+        )
+        .with_known_gaps(
+            sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS
+                .iter()
+                .map(|gap| (*gap).to_owned())
+                .collect(),
+        ),
     )
-    .with_known_gaps(
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS
-            .iter()
-            .map(|gap| (*gap).to_owned())
-            .collect(),
+}
+
+pub fn with_capture_metadata(fixture: Fixture) -> Fixture {
+    fixture.with_capture_metadata(
+        sysdhardener_core::probe_host_kernel_version(),
+        sysdhardener_core::probe_host_systemd_version().map(|version| version.major),
     )
 }
 
@@ -55,22 +64,22 @@ pub fn analyze(
 ) -> Result<OutputSummary, sysdhardener_core::Error> {
     let visibility = ProcStatusCapabilityProbe.visibility();
     let compatibility = RestrictAddressFamilies::record();
-    let host_version = sysdhardener_core::probe_host_systemd_version();
-    if let Some(host) = host_version {
+    let target_version = fixture.resolved_target_systemd_version(None);
+    if let Some(target) = target_version {
         tracing::info!(
             target: "sysdhardener.cli",
-            host_systemd = host.major,
-            "host systemd version resolved; gating directives"
+            target_systemd = target.major,
+            "systemd compatibility target resolved; gating directives"
         );
     }
-    let seccomp_options =
-        seccomp.map(|selection| selection.options(host_version.map_or(0, |version| version.major)));
+    let seccomp_options = seccomp
+        .map(|selection| selection.options(target_version.map_or(0, |version| version.major)));
     crate::app::analyze_observed_fixture(
         fixture,
         visibility,
         &compatibility,
         raw_event_log_limit,
-        host_version,
+        target_version,
         known_gaps,
         context,
         seccomp_options.as_ref(),

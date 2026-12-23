@@ -71,9 +71,10 @@ rotation, shutdown, failover) and break the service.
    independent windows. A partial syscall set, single window, dropped events,
    or incomplete argument decoding produces no filter (fail closed).
 6. **VM qualification:** a controlled-service pass/fail matrix across the
-   supported systemd/kernel pairs is required before any production emission.
-   Until that gate passes, `SystemCallFilter=`, `SystemCallArchitectures=`, and
-   `SystemCallErrorNumber=` remain **Not implemented; deferred research** in
+   supported systemd/kernel pairs is required for runtime qualification.
+   `SystemCallFilter=`, `SystemCallArchitectures=`, and `SystemCallErrorNumber=`
+   are implemented behind the explicit opt-in `--seccomp-mode` production
+   path; broader runtime qualification remains tracked as deferred work in
    `docs/directive-coverage.md`.
 
 ## Experimental prototype

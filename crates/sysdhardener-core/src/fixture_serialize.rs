@@ -22,10 +22,10 @@ pub fn serialize_fixture_v2(fixture: &Fixture) -> Result<Vec<u8>, Error> {
     let mut events = Vec::with_capacity(fixture.events.len());
     for event in &fixture.events {
         let family = event.address_family();
-        if let AddressFamily::Other(tag) = family
-            && !matches!(tag, "capability" | "fs" | "syscall" | "unknown")
-        {
-            return Err(Error::FixtureOtherFamilyUnsupported((*tag).to_owned()));
+        if let AddressFamily::Other(tag) = family {
+            if !matches!(tag, "capability" | "fs" | "syscall" | "unknown") {
+                return Err(Error::FixtureOtherFamilyUnsupported((*tag).to_owned()));
+            }
         }
         events.push(EventWireV1 {
             source_id: event.source_id().as_str().to_owned(),
@@ -49,6 +49,26 @@ pub fn serialize_fixture_v2(fixture: &Fixture) -> Result<Vec<u8>, Error> {
         seen_events: fixture.seen_events,
         dropped_events: fixture.dropped_events,
         truncated: fixture.truncated,
+        capture_kernel_version: fixture.capture_kernel_version.clone(),
+        capture_systemd_version: fixture.capture_systemd_version,
+        target_systemd_version: fixture.target_systemd_version,
+        executable: fixture.executable.clone(),
+        executable_version: fixture.executable_version.clone(),
+        scenario: fixture.scenario.clone(),
+        duration_ms: fixture.duration_ms,
+        windows: fixture
+            .windows
+            .iter()
+            .map(|window| crate::fixture_wire::WindowWireV1 {
+                fixture_id: window.fixture_id.clone(),
+                first_timestamp_unix_ms: window.first_timestamp_unix_ms,
+                last_timestamp_unix_ms: window.last_timestamp_unix_ms,
+                scenario: window.scenario.clone(),
+                executable: window.executable.clone(),
+                executable_version: window.executable_version.clone(),
+                duration_ms: window.duration_ms,
+            })
+            .collect(),
         merged_from: fixture.merged_from.clone(),
         known_gaps: fixture.known_gaps.clone(),
         events,

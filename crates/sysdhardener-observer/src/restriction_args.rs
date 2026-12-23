@@ -53,8 +53,15 @@ pub(super) fn capture_argument_suffix(
         "openat" => open_create_suffix(regs.arg2(), regs.arg3()),
         "creat" => format!(" mode={:o} mode_create=true", regs.arg1()),
         "openat2" => " mode_indirect=true".to_owned(),
-        "mmap" | "mprotect" | "pkey_mprotect" => format!(" prot=0x{:x}", regs.arg2()),
+        "mmap" => format!(
+            " prot=0x{:x}{}",
+            regs.arg2(),
+            crate::mapping_args::mmap_path_suffix(pid, regs.arg4())
+        ),
+        "mprotect" | "pkey_mprotect" => format!(" prot=0x{:x}", regs.arg2()),
         "shmat" => format!(" shmflg=0x{:x}", regs.arg2()),
+        "mount" | "umount" | "umount2" | "mount_setattr" | "pivot_root" | "move_mount"
+        | "open_tree" => crate::mapping_args::mount_suffix(pid, syscall_name, regs),
         "socket" => format!(
             " domain=0x{:x} type=0x{:x} protocol={}",
             regs.arg0(),

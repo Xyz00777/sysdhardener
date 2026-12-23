@@ -20,7 +20,7 @@ It acts as a **recommendation engine only**: it derives candidate configurations
 ```
 
 1. **Observe:** The target service runs under `sysdhardener observe` (spawn) or `sysdhardener attach` (attach to existing PID). The tool watches address families (`AF_INET`, `AF_UNIX`, etc.), capability usage, and file path accesses across all child threads and forks.
-2. **Analyze & Gate:** The engine aggregates event evidence, queries `systemd --version` on the host, and suppresses directives unsupported by the active systemd version.
+2. **Analyze & Gate:** The engine aggregates event evidence and resolves the systemd compatibility target from `--target-systemd-version`, fixture target metadata, captured systemd metadata, or the live host probe. Directives are emitted only when compatibility is `supported` and evidence is sufficient; unknown, conflicting, or unsupported targets withhold configuration output.
 3. **Generate:** Outputs drop-in configuration fragments and detailed human-readable audit findings without modifying any system state.
 
 ---
@@ -29,11 +29,13 @@ It acts as a **recommendation engine only**: it derives candidate configurations
 
 - **Live Process Tracing (`observe`):** Spawns your application under a `ptrace` observer, tracking all forks, threads, and child processes to capture network socket creation, Linux capabilities, and filesystem write paths.
 - **Process Attachment (`attach`):** Attaches non-invasively via `PTRACE_SEIZE` to an already-running service daemon (or via eBPF cgroup hooks with `--features bpf-observe`).
-- **Dynamic Host Version Gating:** Probes the target host's `systemd` version at runtime to omit directives unsupported by your system (for example, `RestrictAddressFamilies=` is available since v211).
+- **Dynamic Target Version Gating:** Resolves the compatibility target from an explicit `--target-systemd-version`, fixture `target_systemd_version`, captured `capture_systemd_version`, or the live `systemd --version` probe. Unresolved, conflicting, or unsupported compatibility is never treated as supported and cannot authorize `hardening.conf`.
 - **Report-Only Default and Optional Drop-In:** Writes a transparent human-readable audit log (`findings.txt`) by default; `--emit-config` writes an actionable `[Service]` drop-in (`hardening.conf`) only when evidence is sufficient.
-- **Structured Uncertainty & Provenance:** Outputs an optional machine-readable JSON report (`report.json`) detailing basis evidence, observation gaps, execution identity, and unverified edge cases.
+- **Structured Uncertainty & Provenance:** Outputs an optional machine-readable JSON report (`report.json`) detailing basis evidence, observation gaps, captured kernel/systemd provenance, resolved target version, execution identity, and unverified edge cases.
 - **Execution Identity Context:** Records actual target UID/GID/supplementary groups and warns on identity mismatch or unspecified root observation (`--target-uid`, `--target-gid`, `--target-groups`).
 - **Deterministic Fixture Replay (`analyze-fixture`):** Allows analyzing pre-captured trace envelopes for reproducible testing and CI pipelines.
+- **Alternate Reports and Fleet Operations (`report`, `history`, `fleet`):** Converts findings to Markdown/HTML/SARIF/NixOS output, compares fixture report snapshots for regressions, and aggregates report JSON files into a partial-failure-preserving fleet inventory.
+- **Offline Unit Audit and Diagnostics (`audit`, `doctor`, `explain`):** Resolves vendor units, ordered overrides, drop-ins, resets, and masks; compares loaded/offline views; assesses non-syscall unit policy groups; guards candidate drop-ins against weakening or invalid changes with temporary `systemd-analyze` checks; and reports environment readiness and per-finding suppression reasons. It never reloads or modifies the host manager.
 
 ---
 
@@ -101,6 +103,27 @@ Analyze deterministic, pre-captured JSON fixtures (useful for CI and regression 
 sysdhardener analyze-fixture --output-dir ./hardening-out crates/sysdhardener-core/tests/fixtures/happy.json
 ```
 
+Pass `--target-systemd-version <MAJOR>` to `analyze-fixture`, `observe`, `attach`, or `bpf-observe` to override the compatibility target explicitly. Captured kernel/systemd metadata and the resolved target are recorded as separate fields in fixture and report envelopes; conflicting merged metadata resolves to `unknown`.
+
+### 5. Audit a Unit and Inspect Diagnostics
+
+Resolve an installed or explicit unit offline, compare loaded/offline views, audit non-syscall policy groups, or guard a candidate drop-in:
+
+```sh
+sysdhardener audit --unit my-service.service --offline --json
+sysdhardener audit --unit my-service.service --candidate ./candidate.conf
+sysdhardener doctor --json
+sysdhardener explain crates/sysdhardener-core/tests/fixtures/happy.json --json
+sysdhardener report crates/sysdhardener-core/tests/fixtures/happy.json --format sarif
+sysdhardener history old.json new.json --json
+sysdhardener fleet ./reports --json
+sysdhardener policy apply --profile strict --unit-file ./demo.service --fixture ./fixture.json --json
+sysdhardener policy approve --unit demo.service --unit-file ./demo.service --approved-by ops --baseline ./baseline.json
+sysdhardener policy drift --baseline ./baseline.json --unit-file ./demo.service --json
+```
+
+See [`docs/unit-audit.md`](docs/unit-audit.md) for override/reset/mask rules, assessment semantics, candidate weakening guards, and temporary offline verification.
+
 ---
 
 ## Output Artifacts
@@ -131,10 +154,10 @@ ReadWritePaths=/var/log/my-service /var/lib/my-service
 A human-readable record listing every proposed directive alongside observed syscall counts, risk levels, and justifications:
 - Identifies whether capabilities were actively exercised or absent.
 - Explains filesystem path clustering used to form `ReadWritePaths=` and `ReadOnlyPaths=`, plus observed proc/sys/device/umask evidence.
-- Notes host compatibility support based on the active systemd version.
+- Notes compatibility support based on the resolved systemd target version.
 
 ### 3. `report.json` (Optional Machine Envelope)
-When `--json <PATH>` is specified, writes the versioned report envelope (see [`docs/schemas.md`](docs/schemas.md)) containing full provenance, timestamps, uncertainty classifications, and known observation gaps.
+When `--json <PATH>` is specified, writes the versioned report envelope (see [`docs/schemas.md`](docs/schemas.md)) containing full provenance, timestamps, uncertainty classifications, `capture_kernel_version`, `capture_systemd_version`, `target_systemd_version`, and known observation gaps.
 
 ---
 
@@ -144,7 +167,7 @@ Understanding what `sysdhardener` is-and is not-capable of is essential for prop
 
 ### Capabilities (In Scope)
 - **Derived Directives:** Derives `RestrictAddressFamilies=`, `CapabilityBoundingSet=`, `AmbientCapabilities=`, `ProtectSystem=`, `ProtectHome=`, `ProtectControlGroups=`, `ReadWritePaths=`, `ReadOnlyPaths=`, `UMask=`, `PrivateTmp=`, `PrivateDevices=`, `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`, `ProtectHostname=`, `ProtectKernelTunables=`, `ProtectProc=`, `ProcSubset=`, `DeviceAllow=`, and `DevicePolicy=` (device directives require captured device identity), plus argument-sensitive `RestrictNamespaces=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `PrivateIPC=`, `RemoveIPC=`, and `PrivateUsers=` (incomplete arguments fail closed), plus `IPAddressAllow=`, `IPAddressDeny=`, `PrivateNetwork=`, and `RestrictFileSystems=` (endpoint/filesystem-type metadata gated).
-- **Dynamic Host Version Gating:** Queries active `systemd --version` to omit unsupported directives on older hosts.
+- **Dynamic Target Version Gating:** Resolves captured provenance and an explicit target to gate directives conservatively; unresolved or conflicting compatibility never authorizes output.
 - **Dual Transparency:** Emits both concise drop-in candidates (`hardening.conf`) and evidence audit records (`findings.txt`), plus optional machine envelopes (`report.json`).
 
 ### Directive Coverage Summary
@@ -152,8 +175,8 @@ Understanding what `sysdhardener` is-and is not-capable of is essential for prop
 | Directive | Status |
 | --- | --- |
 | `RestrictAddressFamilies=` | Implemented; actionable output gated |
-| `CapabilityBoundingSet=` | Implemented; evidence-classified |
-| `AmbientCapabilities=` | Implemented; evidence-classified |
+| `CapabilityBoundingSet=` | Implemented; evidence-classified restriction candidate |
+| `AmbientCapabilities=` | Advisory finding only; never emitted in generated config |
 | `ProtectSystem=` | Implemented; actionable output gated |
 | `ProtectHome=` | Implemented; actionable output gated |
 | `ProtectControlGroups=` | Implemented; actionable output gated |
@@ -188,13 +211,14 @@ Understanding what `sysdhardener` is-and is not-capable of is essential for prop
 | `SystemCallErrorNumber=` | Implemented; explicit opt-in, always `EPERM` |
 
 See [`docs/directive-coverage.md`](docs/directive-coverage.md) for evidence
-requirements, systemd version constraints, planned directives, and directives
+requirements, systemd version constraints, deferred directives, and directives
 that are not safely derivable from syscall observation.
 
 ### Boundaries & Limitations (Out of Scope)
 - **Recommendation Engine Only:** The tool **never applies** hardening directly to running services or unit files. All settings are provisional and unverified candidates that require validation in staging before use.
 - **Dynamic Profiling Window:** Observation is strictly dynamic. Syscalls and file paths not exercised during profiling (e.g. error handlers, log rotations, failover routines, periodic maintenance) will not generate events. Absence of evidence is *provisional*, never mathematical proof of non-use.
-- **Directive Coverage:** The complete implemented, planned, deferred, and non-derivable directive matrix is in [`docs/directive-coverage.md`](docs/directive-coverage.md). Derives `SystemCallFilter=`, `SystemCallArchitectures=`, and `SystemCallErrorNumber=` only through the explicit opt-in `--seccomp-mode allow-list|deny-list --seccomp-groups ...` path with complete multi-window syscall evidence; the experimental prototype remains separate (see [`docs/seccomp-evaluation.md`](docs/seccomp-evaluation.md)). Does **not** derive MAC/LSM policies (SELinux/AppArmor).
+- **Unit Policy Audit Boundaries:** `audit` reports `NoNewPrivileges=`, `User=`/`DynamicUser=`, `SupplementaryGroups=`, `PrivateMounts=`, `Delegate=`, `NotifyAccess=`, `KeyringMode=`, and `RootDirectory=`/`RootImage=` as policy assessments and manual-review items only; it never selects service accounts or generates MAC policies. Candidate drop-ins that weaken protection, introduce ambiguous semantics, or fail offline verification are blocked without reloading the host.
+- **Directive Coverage:** The complete implemented, deferred, and non-derivable directive matrix is in [`docs/directive-coverage.md`](docs/directive-coverage.md), with the generated directive registry inventory in [`docs/directive-inventory.md`](docs/directive-inventory.md). Derives `SystemCallFilter=`, `SystemCallArchitectures=`, and `SystemCallErrorNumber=` only through the explicit opt-in `--seccomp-mode allow-list|deny-list --seccomp-groups ...` path with complete multi-window syscall evidence; the experimental prototype remains separate (see [`docs/seccomp-evaluation.md`](docs/seccomp-evaluation.md)). Does **not** derive MAC/LSM policies (SELinux/AppArmor).
 - **Filesystem Context & Path Placement:** With observed accepted accesses under `/home`, `/root`, or `/run/user`, the candidate is `ProtectHome=read-only` from systemd v214, not `yes`. A candidate write exception is the observed path's parent cluster, not its siblings. On known v214-v230 hosts, a home write has no supported `ReadWritePaths=` exception (available since v231), so `ProtectHome` is omitted rather than blocking that observed write; protection is consequently not provided for that home access. From v231, the read-only candidate is paired with the derived exception when it is safely scoped. In one fresh Ubuntu 26.04/systemd 259.5/Redis 8.0.5 disposable-QEMU run (2026-10-11), `/root/data` writes succeeded and `/root/.ssh` writes failed read-only under a transient unit using the generated candidate. This validates only that case; candidates remain provisional and require validation on the target system.
 - **Least-Privilege Observation:** `observe` needs no extra capability because it traces its own child, unless `--target-uid`/`--target-gid` explicitly changes the child identity (requires root). `attach` uses same-uid descendant permissions; `CAP_SYS_PTRACE` is only required for a process the caller cannot already trace. `bpf-observe` requires `CAP_BPF` and `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback. Missing capabilities produce a typed refusal naming the requirement. Attach never changes the target's credentials; observe changes them only for an explicit target identity request. Non-root observation remains permitted but reports degraded visibility.
 - **Kernel & Architecture Scope:** Runtime observation derives purely from syscalls. Complex arbitrary mount namespace re-binds and non-syscall LSM audits (e.g. SELinux/AppArmor) are **deferred** research areas.
@@ -265,7 +289,11 @@ For coding standards, architectural invariants (including the 250 pure-LOC ceili
 | **Architectural Decisions** | [`docs/decisions.md`](docs/decisions.md) |
 | **Wire & Report Schemas** | [`docs/schemas.md`](docs/schemas.md) |
 | **Capture, Replay, and Merge** | [`docs/capture-replay.md`](docs/capture-replay.md) |
+| **Unit Audit and Diagnostics** | [`docs/unit-audit.md`](docs/unit-audit.md) |
+| **Policy Profiles and Drift** | [`docs/policy-profiles.md`](docs/policy-profiles.md) |
 | **Directive Coverage Matrix** | [`docs/directive-coverage.md`](docs/directive-coverage.md) |
+| **Directive Regression Matrix** | [`docs/regression-matrix.md`](docs/regression-matrix.md) |
+| **Runtime Qualification Matrix** | [`docs/qualification-matrix.md`](docs/qualification-matrix.md) |
 | **Seccomp Evaluation** | [`docs/seccomp-evaluation.md`](docs/seccomp-evaluation.md) |
 | **Release Support Matrix** | [`docs/release-support.md`](docs/release-support.md) |
 | **Research Baseline** | [`docs/research.md`](docs/research.md) |

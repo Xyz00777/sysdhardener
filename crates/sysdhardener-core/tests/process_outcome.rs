@@ -111,6 +111,7 @@ fn inconclusive_outcome_maps_to_exit_six() {
         InconclusiveReason::EmptyObservation,
         InconclusiveReason::EventLoss,
         InconclusiveReason::Interrupted,
+        InconclusiveReason::InsufficientEvidence,
         InconclusiveReason::TargetStatus(TargetStatus::Exited { code: 23 }),
         InconclusiveReason::TargetStatus(TargetStatus::Unknown),
     ] {

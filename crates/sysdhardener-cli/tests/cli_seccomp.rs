@@ -42,7 +42,7 @@ fn fixture(path: &PathBuf, syscall: &str, windows: bool) {
         ""
     };
     let body = format!(
-        r#"{{"schema_version":2,"fixture_id":"seccomp-fixture","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":1,"coverage":"complete","seen_events":1,"dropped_events":0,"truncated":false{merged},"events":[{{"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":0,"address_family":"syscall","outcome":"success","args":"{syscall} family=syscall ret=0","syscall":"{syscall}"}}]}}"#
+        r#"{{"schema_version":2,"fixture_id":"seccomp-fixture","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":1,"coverage":"complete","seen_events":1,"dropped_events":0,"truncated":false,"capture_systemd_version":262{merged},"events":[{{"source_id":"SRC-12","event_id":"e1","timestamp_unix_ms":0,"address_family":"syscall","outcome":"success","args":"{syscall} family=syscall ret=0","syscall":"{syscall}"}}]}}"#
     );
     std::fs::write(path, body).expect("fixture write");
 }

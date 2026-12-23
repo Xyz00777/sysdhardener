@@ -18,6 +18,8 @@ workspace = true
 sysdhardener-core = { path = "../sysdhardener-core", version = "0.1.0" }
 sysdhardener-observer = { path = "../sysdhardener-observer", version = "0.1.0" }
 clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

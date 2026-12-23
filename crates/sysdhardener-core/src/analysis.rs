@@ -58,6 +58,8 @@ pub struct AnalysisInput<'a> {
     pub visibility: Capability,
     /// Registry compatibility evidence for the directive.
     pub compatibility: &'a CompatibilityRecord,
+    /// Explicit target systemd major version override, when supplied.
+    pub target_systemd_version: Option<u32>,
     /// Maximum number of raw events to emit at `TRACE`; `0` disables.
     pub raw_event_log_limit: usize,
 }
@@ -112,6 +114,8 @@ pub struct OutputSummary {
     pub identity_mismatch: bool,
     /// Stable identity warning, when present.
     pub identity_warning: Option<&'static str>,
+    /// Recorded identity and capability transition attempts from the capture.
+    pub privilege_transitions: Vec<crate::PrivilegeTransition>,
 }
 
 /// Run the deterministic analysis pipeline over one fixture envelope.
@@ -139,12 +143,15 @@ pub fn run_analysis_with_seccomp(
     seccomp: Option<&crate::SeccompOptions<'_>>,
 ) -> Result<OutputSummary, Error> {
     let fixture = parse_fixture(input.fixture_bytes)?;
+    let target = input
+        .target_systemd_version
+        .map(|major| crate::systemd_version::SystemdVersion { major });
     run_analysis_from_fixture_with_context_and_seccomp(
         &fixture,
         input.visibility,
         input.compatibility,
         input.raw_event_log_limit,
-        None,
+        target,
         &[],
         EvidenceContext::fixture(),
         seccomp,
@@ -155,10 +162,11 @@ pub fn run_analysis_with_seccomp(
 /// [`Fixture`]. Shared by the fixture path ([`run_analysis`]) and the
 /// live-observer path, so both evidence sources run the same engine.
 ///
-/// `host` is the resolved host systemd version (runtime probe). The
-/// gate marks each finding's `systemd_compatibility` tri-state:
-/// unsupported directives are skipped by the projections, while an
-/// unresolved host stays `Unknown` and is retained conservatively.
+/// `host` is an explicit target override or probed host systemd version
+/// used after fixture metadata when resolving the compatibility target.
+/// The gate marks each finding's `systemd_compatibility` tri-state:
+/// unsupported and unknown directives stay in detailed/JSON reports but
+/// are skipped by the concise projection and cannot authorize settings.
 ///
 /// # Errors
 /// Returns the typed [`Error`] of the first failing phase (aggregate,

@@ -56,6 +56,13 @@ pub struct AttachArgs {
     )]
     pub emit_config: bool,
 
+    /// Return exit code 6 when evidence is insufficient for actionable analysis.
+    #[arg(
+        long = "require-actionable",
+        help = "Fail with exit code 6 when evidence is inconclusive or insufficient."
+    )]
+    pub require_actionable: bool,
+
     /// Drop the default detailed (`<DIR>/findings.txt`) sink.
     #[arg(
         long = "no-detailed",
@@ -103,6 +110,22 @@ pub struct AttachArgs {
         default_value_t = false
     )]
     pub capture_syscalls: bool,
+
+    /// Explicit target systemd major version for compatibility gating.
+    #[arg(
+        long = "target-systemd-version",
+        value_name = "MAJOR",
+        help = "Explicit target systemd major version used for compatibility gating."
+    )]
+    pub target_systemd_version: Option<u32>,
+
+    /// Scenario label for this observation window.
+    #[arg(
+        long = "scenario",
+        value_name = "NAME",
+        help = "Scenario label recorded in fixture provenance (startup, normal, maintenance, recovery, shutdown)."
+    )]
+    pub scenario: Option<String>,
 
     /// Opt-in production seccomp flags.
     #[command(flatten)]
@@ -183,6 +206,7 @@ impl AttachArgs {
 
     /// Business-level validation: pid, identity flags, and sink selection.
     pub fn validate(&self) -> Result<(), String> {
+        crate::cli::validate_target_systemd_version(self.target_systemd_version)?;
         if self.pid == 0 || i32::try_from(self.pid).is_err() {
             return Err("target pid must be positive and non-zero".to_owned());
         }

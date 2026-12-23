@@ -1,19 +1,19 @@
-//! Host systemd version detection and compatibility gating.
+//! Systemd version resolution and compatibility gating.
 //!
 //! The recommendation engine emits provisional hardening directives
 //! (`RestrictAddressFamilies=`, `CapabilityBoundingSet=~CAP_X`, ...).
 //! Each directive has an "introduced in" systemd version (the
-//! capability map's Part 2/4 tables, SRC-01/SRC-02). This module
-//! probes the *host* systemd version at runtime and decides whether
-//! a directive is compatible with the host — so the tool never
-//! recommends a directive the host's systemd does not support.
+//! capability map's Part 2/4 tables, SRC-01/SRC-02). The compatibility
+//! target is resolved from an explicit override, fixture metadata,
+//! captured host metadata, or the runtime probe, and a directive is
+//! actionable only when its compatibility with that target is
+//! `Supported`.
 //!
 //! The probe detects the host systemd version empirically: it runs
 //! `systemd --version` and parses the first line. When no systemd
 //! binary is reachable (e.g. a Nix dev shell), the probe returns
-//! `None` and the engine falls back to the conservative behavior:
-//! every directive is emitted with its provisional label, exactly as
-//! before the gate existed.
+//! `None`; compatibility is then `Unknown`, which never authorizes
+//! concise or configuration output.
 
 use std::process::Command;
 
@@ -57,14 +57,13 @@ impl SystemdVersion {
 /// Whether a directive introduced in `since_version` is compatible
 /// with the host.
 ///
-/// `None` host (no systemd detected) is treated as **compatible with
-/// warning**: the engine cannot verify, so it keeps the directive
-/// with its provisional label rather than silently dropping it.
+/// `None` host (no systemd detected) is unresolved and therefore
+/// **not supported**: unknown compatibility must never authorize output.
 #[must_use]
 pub const fn directive_supported(host: Option<SystemdVersion>, introduced_in_major: u32) -> bool {
     match host {
         Some(host) => host.major >= introduced_in_major,
-        None => true,
+        None => false,
     }
 }
 
@@ -78,9 +77,43 @@ pub const fn compatibility_for(
     match host {
         None => SystemdCompatibility::Unknown,
         Some(host) => match introduced_in_major {
-            Some(introduced) if host.major < introduced => SystemdCompatibility::Unsupported,
-            Some(_) | None => SystemdCompatibility::Supported,
+            Some(introduced) if introduced > 0 && host.major >= introduced => {
+                SystemdCompatibility::Supported
+            }
+            Some(_) => SystemdCompatibility::Unsupported,
+            None => SystemdCompatibility::Unknown,
         },
+    }
+}
+
+/// Classify a specific directive value against the resolved target.
+///
+/// Unknown directives or values, and unresolved targets, stay `Unknown` and
+/// therefore never authorize output.
+#[must_use]
+pub fn compatibility_for_value(
+    host: Option<SystemdVersion>,
+    directive: &str,
+    value: &str,
+) -> SystemdCompatibility {
+    let Some(spec) = crate::directive_registry::directive_spec(directive) else {
+        return SystemdCompatibility::Unknown;
+    };
+    let introduced = spec.value(value).map_or(spec.introduced_in, |entry| {
+        entry.introduced_in.max(spec.introduced_in)
+    });
+    compatibility_for(host, Some(introduced))
+}
+
+/// Probe the host kernel release string from `/proc/sys/kernel/osrelease`.
+#[must_use]
+pub fn probe_host_kernel_version() -> Option<String> {
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
+    let trimmed = release.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
     }
 }
 
@@ -113,38 +146,13 @@ pub fn probe_host_systemd_version() -> Option<SystemdVersion> {
 
 /// The systemd version that introduced a hardening directive.
 ///
-/// Upstream provenance:
-/// - `CapabilityBoundingSet=` has been supported since systemd v1.
-/// - `AmbientCapabilities=` was introduced in systemd v229 (SRC-01).
-/// - `RestrictAddressFamilies=` was introduced in systemd v211 (v211/NEWS).
+/// The canonical metadata lives in the directive registry; this wrapper
+/// preserves the original public query surface.
 #[must_use]
-pub fn directive_introduced_in(directive: &str) -> Option<u32> {
-    match directive {
-        "CapabilityBoundingSet" | "PrivateTmp" | "PrivateNetwork" => Some(1),
-        "AmbientCapabilities" => Some(229),
-        "RestrictAddressFamilies" => Some(211),
-        "ProtectSystem" | "ProtectHome" => Some(214),
-        "ProtectControlGroups"
-        | "ProtectKernelModules"
-        | "ProtectKernelTunables"
-        | "RemoveIPC"
-        | "PrivateUsers" => Some(232),
-        "ReadWritePaths"
-        | "ReadOnlyPaths"
-        | "UMask"
-        | "RestrictRealtime"
-        | "MemoryDenyWriteExecute" => Some(231),
-        "ProtectKernelLogs" => Some(244),
-        "ProtectClock" => Some(245),
-        "ProtectHostname" | "RestrictSUIDSGID" => Some(242),
-        "PrivateDevices" | "SystemCallArchitectures" | "SystemCallErrorNumber" => Some(209),
-        "ProtectProc" | "ProcSubset" => Some(247),
-        "DeviceAllow" | "DevicePolicy" => Some(208),
-        "RestrictNamespaces" => Some(233),
-        "LockPersonality" | "IPAddressAllow" | "IPAddressDeny" => Some(235),
-        "PrivateIPC" => Some(248),
-        "RestrictFileSystems" => Some(250),
-        "SystemCallFilter" => Some(187),
-        _ => None,
-    }
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "sibling modules call this crate-visible compatibility helper"
+)]
+pub(crate) fn directive_introduced_in(directive: &str) -> Option<u32> {
+    crate::directive_registry::directive_introduced_in(directive)
 }

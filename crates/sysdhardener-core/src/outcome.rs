@@ -40,6 +40,8 @@ pub enum InconclusiveReason {
     EventLoss,
     /// An attach observation was interrupted before its window completed.
     Interrupted,
+    /// Strict mode required actionable evidence, but the evidence gate withheld it.
+    InsufficientEvidence,
 }
 
 impl fmt::Display for InconclusiveReason {
@@ -58,6 +60,7 @@ impl fmt::Display for InconclusiveReason {
             Self::EmptyObservation => write!(f, "empty_observation"),
             Self::EventLoss => write!(f, "event_loss"),
             Self::Interrupted => write!(f, "interrupted"),
+            Self::InsufficientEvidence => write!(f, "insufficient_evidence"),
         }
     }
 }

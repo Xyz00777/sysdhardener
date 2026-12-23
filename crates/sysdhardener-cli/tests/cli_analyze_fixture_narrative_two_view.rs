@@ -64,7 +64,10 @@ fn default_report_only_output_writes_detailed_and_no_config() {
         !dir.path().join("hardening.conf").exists(),
         "report-only default must not write hardening.conf"
     );
-    assert_eq!(dir_entries(dir.path()), vec!["findings.txt"]);
+    assert_eq!(
+        dir_entries(dir.path()),
+        vec![".sysdhardener-current-run", "findings.txt"]
+    );
 }
 
 #[test]
@@ -81,7 +84,10 @@ fn json_only_opt_in_writes_report_envelope_and_nothing_else() {
     ]);
     let outcome = run_bin(&args);
     assert_eq!(outcome.code, Some(0), "stderr: {}", outcome.stderr);
-    assert_eq!(dir_entries(dir.path()), vec!["report.json"]);
+    assert_eq!(
+        dir_entries(dir.path()),
+        vec![".sysdhardener-current-run", "report.json"]
+    );
 
     let report: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&json_path).expect("report.json readable"))
@@ -110,13 +116,7 @@ fn json_only_opt_in_writes_report_envelope_and_nothing_else() {
 }
 
 #[test]
-fn non_root_visibility_degrades_complete_fixture_coverage_label() {
-    // The happy fixture declares wire coverage "complete" with zero
-    // dropped events, so the only source of a "degraded" effective
-    // coverage label is the process visibility classification: the
-    // real probe runs as a non-root effective UID (DegradedNonRoot),
-    // which degrades the composed coverage. This is the non-root
-    // execution path; production exposes no flag that lies about UID.
+fn replay_visibility_does_not_degrade_complete_fixture_coverage() {
     let dir = unique_tempdir("narrative-degraded-label");
     let outcome = run_bin(&default_invocation(
         fixture_path("happy.json").as_os_str(),
@@ -127,12 +127,12 @@ fn non_root_visibility_degrades_complete_fixture_coverage_label() {
     let detailed =
         std::fs::read_to_string(dir.path().join("findings.txt")).expect("findings.txt readable");
     assert!(
-        detailed.contains("coverage: degraded"),
-        "non-root visibility must degrade the coverage label, got: {detailed}"
+        detailed.contains("coverage: complete"),
+        "complete fixture evidence must stay complete regardless of replay UID, got: {detailed}"
     );
     assert!(
         detailed.contains("dropped_events=0"),
-        "fixture declares no event loss, so the degraded label is visibility-driven, got: {detailed}"
+        "fixture declares no event loss, got: {detailed}"
     );
 }
 

@@ -262,7 +262,7 @@ tar -xzf sysdhardener-linux-x86_64.tar.gz
 ./sysdhardener --help
 ```
 
-The archive contains the executable, the compiled `sysdhardener-ebpf` object, this README, and the MIT license. Release builds enable `bpf-observe`; local default Cargo builds keep that feature opt-in. The binary is dynamically linked and requires glibc 2.35 or newer; a statically linked musl build is not provided. Releases also publish a CycloneDX SBOM with checksum and a GitHub build-provenance attestation. `aarch64` and `musl` targets are not qualified; see [`docs/release-support.md`](docs/release-support.md) for the support matrix, packaging gaps, release-qualification checklist, and explicit refusal policy.
+Release artifacts are published for `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), and `aarch64-unknown-linux-gnu`; the glibc-linked binaries require glibc 2.35 or newer. Each archive contains the executable, the compiled `sysdhardener-ebpf` object, shell completions, man pages, this README, and the MIT license. Release builds enable `bpf-observe`; local default Cargo builds keep that feature opt-in. Releases also publish per-target CycloneDX SBOMs with checksums and GitHub build-provenance attestations. Other targets are not qualified and are explicitly refused; see [`docs/release-support.md`](docs/release-support.md) for the support matrix, runtime-qualification scope, packaging checks, and refusal policy.
 
 ### Development Environment (Nix & direnv)
 
@@ -281,7 +281,7 @@ You can build and test directly with standard Rust tooling:
 ```sh
 cargo build --release
 cargo test
-./scripts/ci.sh   # Runs the full 8-gate CI verification suite
+./scripts/ci.sh   # Runs the full 9-gate CI verification suite
 ```
 
 For downstream pipeline integration, use the read-only wrapper in
@@ -305,6 +305,7 @@ For coding standards, architectural invariants (including the 250 pure-LOC ceili
 | **Unit Audit and Diagnostics** | [`docs/unit-audit.md`](docs/unit-audit.md) |
 | **Policy Profiles and Drift** | [`docs/policy-profiles.md`](docs/policy-profiles.md) |
 | **CI Integration** | [`docs/ci-integration.md`](docs/ci-integration.md) |
+| **Operator Runbook** | [`docs/operator-runbook.md`](docs/operator-runbook.md) |
 | **Directive Coverage Matrix** | [`docs/directive-coverage.md`](docs/directive-coverage.md) |
 | **Directive Regression Matrix** | [`docs/regression-matrix.md`](docs/regression-matrix.md) |
 | **Runtime Qualification Matrix** | [`docs/qualification-matrix.md`](docs/qualification-matrix.md) |

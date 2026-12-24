@@ -2,6 +2,7 @@
 """Generate a deterministic CycloneDX-style SBOM from Cargo metadata."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import subprocess
@@ -11,6 +12,9 @@ from pathlib import Path
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", help="Optional target triple property for the SBOM")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     metadata = json.loads(
         subprocess.check_output(
@@ -75,6 +79,15 @@ def main() -> int:
                 "type": "application",
                 "name": root_name,
                 "version": root_version,
+                **(
+                    {
+                        "properties": [
+                            {"name": "sysext:component:target", "value": args.target}
+                        ]
+                    }
+                    if args.target
+                    else {}
+                ),
             }
         },
         "components": components,

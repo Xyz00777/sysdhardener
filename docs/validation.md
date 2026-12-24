@@ -110,17 +110,18 @@ off state.
 ## Real-service workload qualification (2026-12-24)
 
 On 2026-12-24, a feature-built CLI (`--features bpf-observe`, debug build
-SHA-256 `8bbb7dc7726879bd540c8e11ed37cee22671a5c1794653aedb41462714da3c8d`)
+SHA-256 `8db892feb738fa72ae81b6b4d1c7e0826e02a8b3b6a4c93809b608091e58a6cb`)
 was exercised on the disposable Ubuntu 26.04 reference VM (kernel
 `7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) with
 `scripts/vm-real-services-matrix.sh`. Result: `VM_REAL_SERVICES=PASS`,
-16/16 checks passed.
+26/26 checks passed.
 
 Real service binaries on the VM were nginx `1.28.3`, Redis `8.0.5`,
-OpenSSH `10.2p1` (OpenSSL `3.5.5`), and Python `3.14.4`. Verified behavior:
+memcached `1.6.40`, PostgreSQL `18.7`, OpenSSH `10.2p1` (OpenSSL `3.5.5`), and
+Python `3.14.4`. Verified behavior:
 
 - **nginx (real service, two windows):** `observe` captured a `normal` window
-  (217 events) and a `maintenance` window (332 events) covering startup,
+  (217 events) and a `maintenance` window (333 events) covering startup,
   loopback HTTP requests, `SIGHUP` reload, access-log rotation with `SIGUSR1`,
   post-rotation requests, and clean shutdown. Both captures recorded
   executable, scenario, pid/cgroup attribution, inet/unix events, and
@@ -129,25 +130,75 @@ OpenSSH `10.2p1` (OpenSSL `3.5.5`), and Python `3.14.4`. Verified behavior:
   `maintenance`, `windows_evaluated >= 2`, and exercised address-family,
   filesystem, and process-tree domains.
 - **Redis (systemd unit + `attach`):** a temporary systemd unit ran
-  `redis-server` on loopback; `attach` captured 173 events while a client
+  `redis-server` on loopback; `attach` captured 171 events while a client
   performed `SET`/`GET` and `SAVE`, recorded `attach_observed` execution
   context and a valid fixture, and offline `audit` of the unit produced all 8
   SD assessments.
+- **PostgreSQL (systemd unit + `attach`):** an isolated `initdb --auth=trust`
+  instance ran under a temporary systemd unit; `attach` captured 307 events
+  while `psql` created/inserted/selected rows, recorded `attach_observed`, and
+  unit audit produced all 8 SD assessments.
+- **memcached (systemd unit + `attach`):** a temporary memcached unit captured
+  25 events during set/get client traffic and passed attach-context and audit
+  checks.
 - **OpenSSH `sshd`:** an isolated `sshd -D` instance accepted a real public-key
   SSH handshake using temporary host/client keys, producing a 631-event capture
   with inet/inet6/netlink/unix and filesystem evidence; temporary test user and
   keys were removed on exit.
 - **systemd socket/timer activation:** a real socket-activated Python service
-  served a request over `ListenStream=`, and a real `.timer` triggered a
-  oneshot service. `audit` discovered both trigger units for the service and
-  mapped `.socket`/`.timer` requests to the activated service, reporting
-  `ListenStream` and `OnActiveSec` metadata.
+  served requests over `ListenStream=`, and an attached window captured live
+  activation events (15 events); a real `.timer` triggered a long-running
+  oneshot-style service whose live attach captured 25 events. `audit`
+  discovered both trigger units and mapped `.socket`/`.timer` requests to the
+  activated service, reporting `ListenStream` and `OnActiveSec` metadata.
+- **`audit --user` real user manager:** `loginctl enable-linger` plus
+  `user@1000.service` loaded a real per-user service and socket unit;
+  `audit --user --json` reported `loaded.available=true`,
+  `loaded.scope=user`, the real `fragment_path`, and discovered the user socket
+  trigger.
 - All live captures carried degraded coverage because known observer gaps are
   recorded; actionable configuration was correctly withheld while replay,
   report, explain, and audit outputs remained valid. Temporary units, SSH keys,
   socket assets, and the test user were cleaned up by the script; reports and
   fixtures remain under the private `/run/sysd-real-services.*` evidence
   directory for inspection.
+
+## Live capture soak qualification (2026-12-24)
+
+`scripts/vm-live-soak-matrix.sh --disposable-vm` ran `scripts/soak-live-capture.py`
+as root on the same reference VM with CLI SHA-256
+`8db892feb738fa72ae81b6b4d1c7e0826e02a8b3b6a4c93809b608091e58a6cb`.
+Result: **`VM_LIVE_SOAK=PASS`**:
+
+- High-rate `observe`: 10.228s wall, 41.7 MiB peak RSS, 23,263 events, no
+  drops/truncation, exit 0.
+- Event-budget loss (`--max-events 1000`, `--emit-config`): exit 6, 2.241s,
+  44.0 MiB peak RSS, 9,819 dropped events recorded, truncated=true,
+  `evidence_sufficient=false`, and `hardening.conf` withheld.
+- Long-target `attach` detach: 3.000s window, 3.137s wall, 44.0 MiB peak RSS,
+  1,300 events, target verified alive after detach, `attach_observed` report.
+- Temporary workload assets were cleaned up automatically.
+
+## Cross-target qualification (2026-12-24)
+
+`scripts/test-cross-targets.sh` built and runtime-smoked both cross release
+targets with Rust `1.87.0` and `zig`/`cargo-zigbuild`:
+
+- `x86_64-unknown-linux-musl`: static release binary (SHA-256
+  `4205e51722c802972a1449aad19c94ed2e15fea21ab15f6e46a20272a33052b5`),
+  verified `statically linked`; runtime smoke covered `--version`, `--help`,
+  `bpf-observe --help`, bash completion, man page, fixture analysis, SARIF
+  report, `explain`, audit with 8 assessments, policy approve/drift.
+- `aarch64-unknown-linux-gnu` (glibc 2.35 target): release binary (SHA-256
+  `e20991c62cf9f349ec4a1648b0027d3120f20ead9bff24e7f02e4260bd56c540`),
+  verified ARM aarch64 ELF; the same smoke suite passed under `qemu-aarch64`
+  with Ubuntu 26.04 arm64 base rootfs (tarball SHA-256
+  `b2b46a37324ea1954e93f293fe6d7c2241daf2fc298c4022e6e4caceeed74cab`,
+  checksum-verified in script via `sha256sum`).
+- Result: `CROSS_TARGET_MUSL=PASS`, `CROSS_TARGET_AARCH64=PASS`,
+  `CROSS_TARGETS=PASS`. This qualifies the CLI fixture/audit/policy/report
+  surface and artifact build for those targets; systemd VM observation matrices
+  remain x86_64 reference-VM evidence.
 
 ## Kernel-side and fuzz verification
 
@@ -172,6 +223,23 @@ tests and the new security/redaction tests remain part of stable CI.
 The scheduled `large-fixture-soak` job builds the release CLI and runs
 `scripts/soak-large-fixture.py` with 1,000,000 mixed events for two
 iterations, checking byte-identical reports, wall time, and peak RSS.
+
+## Coverage, property, and mutation testing
+
+- `scripts/check-coverage.sh` runs `cargo llvm-cov --package sysdhardener-core
+  --all-features --summary-only --fail-under-lines 85`. On 2026-12-24 the core
+  package measured **88.98% line coverage** (8,230 lines, 907 missed), passing
+  the 85% gate.
+- `crates/sysdhardener-core/tests/property_invariants.rs` adds property tests
+  for policy comparison symmetry/class inversion, scalar ordering monotonicity,
+  list subset/superset classification, and fixture-merge accounting, worst
+  coverage, scenario union, reverse-order invariants, and serialization
+  roundtrip.
+- `scripts/check-mutants.sh` runs `cargo-mutants` for
+  `evidence_gate.rs` and `fixture_parse.rs`; the scheduled `mutation-testing`
+  job runs it nightly. A local evidence-gate run found a missed
+  `coverage_detail` string mutant, which led to added exact-detail tests in
+  `evidence_gate_unit.rs`.
 
 ## Disposable VM behavior matrix
 
@@ -275,21 +343,35 @@ unemitted by the production pipeline and is not qualified for production use.
 ## Release packaging evaluation
 
 `docs/release-support.md` publishes the explicit support matrix,
-release-qualification checklist, packaging gaps, and refusal policy. The only
-qualified release target is `x86_64-unknown-linux-gnu` (Linux x86_64, glibc
->= 2.35) built by `.github/workflows/release.yml`; `aarch64`, `musl`, and other
-targets are explicitly refused. Packaging evaluation records deterministic
-reproducible packaging controls and SBOM generation (local same-environment
-double-build verified byte-identical), while remote runner digest pinning and
-externally signed checksums/attestations remain explicit gaps; no `1.0`
-commitment is made.
+release-qualification checklist, packaging gaps, and refusal policy. Qualified
+release targets are `x86_64-unknown-linux-gnu` (Linux x86_64, glibc >= 2.35),
+`x86_64-unknown-linux-musl` (static x86_64), and `aarch64-unknown-linux-gnu`
+(glibc >= 2.35); other targets are explicitly refused. Packaging evaluation
+records deterministic reproducible packaging controls, per-target SBOM
+generation with target properties (local same-environment double-build
+verified byte-identical for x86_64-gnu), and `scripts/package-release-artifact.sh`.
+Remote runner digest pinning is intentionally not used because Dependabot
+cannot update runner-image digests; Actions are pinned to full SHAs and updated
+via Dependabot. Remote keyless signing/attestation execution and the remote
+double-build comparison remain explicit gaps until captured from a release
+workflow run; no `1.0` commitment is made.
 
-On 2026-12-21 a locked release build was packaged as
-`sysdhardener-linux-x86_64.tar.gz` with a SHA-256 checksum, verified by
-`scripts/check-release-qualification.py --target x86_64-unknown-linux-gnu
---artifact ...` (checksum, archive contents, `--help`, `--version`), while
-`aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` requests were
-refused with exit code `2`.
+On 2026-12-24, version `0.12.0` release artifacts were packaged and verified
+locally for all three qualified targets with `scripts/package-release-artifact.sh`
+and `scripts/check-release-qualification.py` (checksum verification, archive
+contents including completions/man, binary ELF target check, `--help`/
+`bpf-observe --help`/`--version`, and SBOM validation):
+
+- `sysdhardener-linux-x86_64.tar.gz` SHA-256
+  `6f3c5f8048257eddb9fe354a1f0035b212db3752bd42f4821ddffe683f53063b`
+- `sysdhardener-linux-x86_64-musl.tar.gz` SHA-256
+  `f659f622fa842ee06fe75f33abd44af63ad288ac53f5bf315991daa03522f1c9`
+- `sysdhardener-linux-aarch64.tar.gz` SHA-256
+  `1531744d9cc669a281e4a49b141b93379d089df516939da3fdd4a2f44a101067`
+
+The version `0.12.0` metadata bump and changelog entry pass
+`scripts/check-release-metadata.py` against `origin/main` (`0.3.1 -> 0.12.0`).
+No push or merge to `main` was performed.
 
 ## Limitations
 

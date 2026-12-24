@@ -10,15 +10,15 @@ built or described as best-effort supported.
 | Target | Platform / libc | Status | Evidence / notes |
 | --- | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | Linux x86_64, glibc >= 2.35 | **Qualified release target** | Built by `.github/workflows/release.yml` on `ubuntu-22.04` with Rust `1.87.0`, `--locked --release`, `--help` smoke test, tar.gz plus SHA-256 publication. Runtime behavior is qualified only for the behavioral matrix environments listed below. |
-| `aarch64-unknown-linux-gnu` | Linux aarch64, glibc | **Not qualified — refused** | The flake exposes an `aarch64-linux` dev shell and the observer has architecture tables, but there is no installed target, CI build, release workflow job, or VM behavioral evidence. Refused by `scripts/check-release-qualification.py`. |
-| `x86_64-unknown-linux-musl` | Linux x86_64, static musl | **Not qualified — refused** | No static build/release artifact, no musl toolchain in CI/Nix shell, and no VM evidence. README states no musl build is provided. Refused by the qualification script. |
-| Other targets (macOS, Windows, other architectures, BSD) | — | **Unsupported — refused** | No build, CI, release, or runtime evidence. |
+| `aarch64-unknown-linux-gnu` | Linux aarch64, glibc >= 2.35 | **Qualified release target** | Cross-built with Rust `1.87.0` and `zig`/`cargo-zigbuild` targeting glibc 2.35; runtime CLI smoke (`--help`, `bpf-observe --help`, completions/man, fixture analysis, explain, audit, policy approve/drift) passes under `qemu-aarch64` with the verified Ubuntu 26.04 arm64 base rootfs; packaged as `sysdhardener-linux-aarch64.tar.gz` by the release workflow. Live ptrace/eBPF kernel behavior remains qualified on the x86_64 reference VM only. |
+| `x86_64-unknown-linux-musl` | Linux x86_64, static musl | **Qualified release target** | Cross-built with Rust `1.87.0` and `zig`/`cargo-zigbuild`, verified statically linked with `file`, and runtime CLI smoke passes on x86_64; packaged as `sysdhardener-linux-x86_64-musl.tar.gz` by the release workflow. Runtime behavior is qualified only for the CLI surface covered by `scripts/test-cross-targets.sh`. |
+| Other targets (macOS, Windows, riscv64, armv7, BSD) | — | **Not qualified — refused** | No build, CI, release, or runtime evidence. |
 
 ### Runtime and systemd compatibility scope
 
-- The release artifact is a **Linux-only** dynamically linked executable. The
-  README's glibc >= 2.35 statement reflects the Ubuntu 22.04 GitHub Actions
-  runner; a locally built Nix binary may link a newer glibc and must not be
+- Release artifacts are **Linux-only**. The x86_64-gnu and aarch64-gnu archives
+  are dynamically linked against glibc >= 2.35; the x86_64-musl archive is
+  statically linked. Local Nix binaries may link a newer glibc and must not be
   presented as the release artifact's compatibility baseline.
 - Individual hardening directives are runtime-gated by the resolved systemd
   compatibility target; unresolved, conflicting, or unsupported compatibility
@@ -34,12 +34,12 @@ built or described as best-effort supported.
 
 | Area | Current state | Gap / evaluation result |
 | --- | --- | --- |
-| Release build | `release.yml` builds `x86_64-unknown-linux-gnu` with pinned Rust `1.87.0`, `--locked`, and `Cargo.lock`, builds the eBPF object with Nix/`scripts/build-ebpf.sh`, enables `--features bpf-observe`, and smoke-tests `--help` plus `bpf-observe --help` | Pinned toolchain/lockfile plus path remapping and deterministic archive controls; the archive includes `sysdhardener-ebpf` and the SBOM records its component/hash. Local Cargo builds keep `bpf-observe` opt-in. |
+| Release build | `release.yml` builds `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-gnu` with pinned Rust `1.87.0`, `--locked`, and `Cargo.lock`, builds the eBPF object with Nix/`scripts/build-ebpf.sh`, enables `--features bpf-observe`, smoke-tests `--help` plus `bpf-observe --help`, and packages completions/man pages with `scripts/package-release-artifact.sh` | Pinned toolchain/lockfile plus path remapping and deterministic archive controls; each archive includes `sysdhardener-ebpf`, `completions/`, and `man/`; each target SBOM records the component/hash and target property. Local Cargo builds keep `bpf-observe` opt-in. |
 | Reproducible builds | Release build sets `SOURCE_DATE_EPOCH`, remaps source/Cargo paths with `--remap-path-prefix`, creates a deterministic gzip/tar archive, and `scripts/verify-reproducible-release.sh` verifies two independent builds in the pinned Nix environment | **Partially qualified:** local same-environment double-build produced byte-identical binary, archive, and SBOM. **Remaining gap:** the same double-build comparison is not yet run remotely. The GitHub-hosted runner image is intentionally not digest-pinned because Dependabot cannot update runner-image digests; Actions are pinned to full commit SHAs and updated through Dependabot. |
 | Checksums | `sha256sum` files are published for the archive and SBOM; release workflow installs Sigstore cosign and publishes keyless-signed `.bundle` files for both checksum files | unsigned checksum files remain plain text, but their Sigstore bundles are verified with `scripts/verify-release-signature.sh` (local ephemeral-key self-test passed); keyless signing and remote attestation execution are recorded as `UNVERIFIED_REMOTE` until an actual GitHub workflow run is captured. Release workflow actions are pinned to full commit SHAs and kept current by `.github/dependabot.yml`; the hosted runner image is not digest-pinned because Dependabot cannot update it. |
-| SBOM | `scripts/generate-sbom.py` emits deterministic CycloneDX 1.5 JSON from `cargo metadata --locked`; release workflow publishes `.cdx.json` and its checksum | Local SBOM generation and validation pass (`check-release-qualification.py --sbom`); remote release workflow publication is not yet exercised. |
-| aarch64 | Dev shell definition and observer architecture tables exist | **Refused / not qualified:** missing target installation, CI matrix job, release artifact, and VM evidence. |
-| musl/static binary | None | **Refused / not qualified:** no toolchain, artifact, or VM evidence; dynamic glibc release stays the only shipped binary. |
+| SBOM | `scripts/generate-sbom.py [--target]` emits deterministic CycloneDX 1.5 JSON from `cargo metadata --locked`; release workflow publishes per-target `.cdx.json` and checksums | Local SBOM generation and validation pass for all three targets (`check-release-qualification.py --sbom`); remote release workflow publication is not yet exercised. |
+| aarch64 | Cross build + qemu-aarch64 runtime smoke (`scripts/test-cross-targets.sh`), release archive + SBOM | **Qualified release target:** glibc 2.35 cross-build and CLI runtime smoke; systemd VM observation matrices remain x86_64 reference-VM evidence. |
+| musl/static binary | Static cross build + x86_64 runtime smoke (`scripts/test-cross-targets.sh`), release archive + SBOM | **Qualified release target:** static musl CLI runtime smoke; live kernel observation matrices remain glibc reference-VM evidence. |
 | Release metadata | `scripts/check-release-metadata.py` and pre-push guard enforce version bump and non-empty changelog entry | Working; must stay green for every release. |
 
 ## Release-qualification checklist
@@ -47,12 +47,12 @@ built or described as best-effort supported.
 A release is qualified only when every applicable item has evidence:
 
 - [ ] `scripts/check-release-metadata.py` passes against the base branch/release commit (version strictly greater, matching non-empty `CHANGELOG.md` section).
-- [ ] `bash scripts/ci.sh` passes all 8 gates (fmt, clippy `-D warnings`, workspace/all-feature tests, source-size ceiling, Nix single-source, cargo-deny, secret scan, CI single-source).
-- [ ] `.github/workflows/release.yml` builds `x86_64-unknown-linux-gnu` with `--locked --release` and the pinned Rust toolchain.
-- [ ] Release archive contains `sysdhardener`, `sysdhardener-ebpf`, `README.md`, and `LICENSE`; `sysdhardener --help` and `sysdhardener bpf-observe --help` succeed from the extracted archive, and the object is a BPF ELF (`EM_BPF`).
+- [ ] `bash scripts/ci.sh` passes all 9 gates (fmt, clippy `-D warnings`, workspace/all-feature tests, source-size ceiling, Nix single-source, cargo-deny, secret scan, CI single-source, script/workflow lint).
+- [ ] `.github/workflows/release.yml` builds `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-gnu` with `--locked --release` and the pinned Rust toolchain.
+- [ ] Release archives for `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-gnu` contain `sysdhardener`, `sysdhardener-ebpf`, `README.md`, `LICENSE`, `completions/`, and `man/`; executable smoke tests pass on x86_64 and under qemu-aarch64, and the object is a BPF ELF (`EM_BPF`).
 - [ ] `sha256sum --check` passes for the archive and SBOM; `scripts/verify-release-signature.sh --self-test` passes; keyless bundle/attestation remote execution is recorded as unverified unless captured.
 - [ ] `scripts/verify-reproducible-release.sh` passes (same-environment binary, archive, and SBOM byte equality); remote double-build comparison is recorded when captured, while hosted runner images are intentionally not digest-pinned because Dependabot cannot update them.
-- [ ] `python3 scripts/check-release-qualification.py --target x86_64-unknown-linux-gnu --artifact <tarball> --sbom <cdx.json>` passes.
+- [ ] `python3 scripts/check-release-qualification.py --target <qualified-triple> --artifact <tarball> --sbom <cdx.json>` passes for each archive.
 - [ ] Behavioral VM matrices pass for the release scope: socket families (`vm-behavior-matrix.sh`), kernel/path/device restrictions (`vm-restrictions-matrix.sh`), process/memory/IPC restrictions (`vm-process-restrictions-matrix.sh`), endpoint/filesystem-type restrictions (`vm-endpoint-fstype-matrix.sh`), and the gated seccomp prototype evaluation (`vm-seccomp-prototype-eval.sh`).
 - [ ] `docs/directive-coverage.md` matches the emitted directives and keeps `SystemCallFilter=` deferred/experimental-only.
 - [ ] No new target is advertised without target installation, CI build, release artifact, and VM evidence.
@@ -64,7 +64,7 @@ A release is qualified only when every applicable item has evidence:
 Requests for unqualified platforms must fail closed:
 
 ```sh
-python3 scripts/check-release-qualification.py --target aarch64-unknown-linux-gnu
+python3 scripts/check-release-qualification.py --target riscv64gc-unknown-linux-gnu
 # REFUSED: ... (exit 2)
 ```
 

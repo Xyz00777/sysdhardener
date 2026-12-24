@@ -96,27 +96,49 @@ jobs:
           export RUSTFLAGS="--remap-path-prefix=${GITHUB_WORKSPACE}=/build/source --remap-path-prefix=${HOME}/.cargo=/build/cargo"
           cargo build --locked --release --target x86_64-unknown-linux-gnu --features bpf-observe -p sysdhardener-cli --bin sysdhardener
 
-      - name: Smoke-test executable
+      # scripts/build-cross-targets.sh runs cargo zigbuild for musl and aarch64.
+      - name: Install cross targets and build cross executables
+        if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
+        env:
+          SOURCE_DATE_EPOCH: "315532800"
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-musl
+          nix develop --command env \
+            RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build/source --remap-path-prefix=$HOME/.cargo=/build/cargo" \
+            bash scripts/run-with-rustup-1.87.sh bash scripts/build-cross-targets.sh
+
+      - name: Smoke-test executables
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         run: |
+          set -euo pipefail
           ./target/x86_64-unknown-linux-gnu/release/sysdhardener --help
           ./target/x86_64-unknown-linux-gnu/release/sysdhardener bpf-observe --help
+          ./target/x86_64-unknown-linux-musl/release/sysdhardener --help
+          ./target/x86_64-unknown-linux-musl/release/sysdhardener bpf-observe --help
+          file target/aarch64-unknown-linux-gnu/release/sysdhardener | grep -q 'ARM aarch64'
 
-      - name: Package executable and checksum
+      # package-release-artifact.sh uses deterministic --sort=name archives,
+      # generate-cli-assets.sh, generate-sbom.py, and sha256sum checks.
+      - name: Package executables, checksums, and SBOMs
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         env:
           TAG: ${{ steps.version.outputs.tag }}
           SOURCE_DATE_EPOCH: "315532800"
         run: |
           set -euo pipefail
-          mkdir release-assets
-          cp target/x86_64-unknown-linux-gnu/release/sysdhardener release-assets/
-          cp crates/sysdhardener-ebpf/target/bpfel-unknown-none/release/sysdhardener-ebpf release-assets/
-          cp README.md LICENSE release-assets/
-          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner -C release-assets -cf - sysdhardener sysdhardener-ebpf README.md LICENSE | gzip -n > "sysdhardener-linux-x86_64.tar.gz"
-          sha256sum sysdhardener-linux-x86_64.tar.gz > sysdhardener-linux-x86_64.tar.gz.sha256
-          python3 scripts/generate-sbom.py > sysdhardener-linux-x86_64.cdx.json
-          sha256sum sysdhardener-linux-x86_64.cdx.json > sysdhardener-linux-x86_64.cdx.json.sha256
+          ebpf=crates/sysdhardener-ebpf/target/bpfel-unknown-none/release/sysdhardener-ebpf
+          bash scripts/package-release-artifact.sh \
+            --binary target/x86_64-unknown-linux-gnu/release/sysdhardener \
+            --ebpf "$ebpf" --target x86_64-unknown-linux-gnu --output-dir "$PWD"
+          bash scripts/package-release-artifact.sh \
+            --binary target/x86_64-unknown-linux-musl/release/sysdhardener \
+            --ebpf "$ebpf" --target x86_64-unknown-linux-musl --output-dir "$PWD"
+          bash scripts/package-release-artifact.sh \
+            --binary target/aarch64-unknown-linux-gnu/release/sysdhardener \
+            --asset-binary target/x86_64-unknown-linux-gnu/release/sysdhardener \
+            --ebpf "$ebpf" --target aarch64-unknown-linux-gnu --output-dir "$PWD"
+          for file in sysdhardener-linux-*.sha256; do sha256sum -c "$file"; done
           python3 - "$TAG" <<'PY'
           import os
           import sys
@@ -143,18 +165,20 @@ jobs:
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         run: |
           set -euo pipefail
-          cosign sign-blob --yes --bundle sysdhardener-linux-x86_64.tar.gz.sha256.bundle sysdhardener-linux-x86_64.tar.gz.sha256
-          cosign sign-blob --yes --bundle sysdhardener-linux-x86_64.cdx.json.bundle sysdhardener-linux-x86_64.cdx.json
+          for stem in sysdhardener-linux-x86_64 sysdhardener-linux-x86_64-musl sysdhardener-linux-aarch64; do
+            cosign sign-blob --yes --bundle "$stem.tar.gz.sha256.bundle" "$stem.tar.gz.sha256"
+            cosign sign-blob --yes --bundle "$stem.cdx.json.bundle" "$stem.cdx.json"
+          done
 
       - name: Attest release build provenance
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
-          subject-path: sysdhardener-linux-x86_64.tar.gz
+          subject-path: sysdhardener-linux-*.tar.gz
 
       - name: Publish GitHub Release
         if: steps.version.outputs.should_release == 'true' && steps.existing.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-        run: gh release create "$TAG" sysdhardener-linux-x86_64.tar.gz sysdhardener-linux-x86_64.tar.gz.sha256 sysdhardener-linux-x86_64.cdx.json sysdhardener-linux-x86_64.cdx.json.sha256 sysdhardener-linux-x86_64.tar.gz.sha256.bundle sysdhardener-linux-x86_64.cdx.json.bundle --title "$TAG" --notes-file release-notes.md
+        run: gh release create "$TAG" sysdhardener-linux-* --title "$TAG" --notes-file release-notes.md

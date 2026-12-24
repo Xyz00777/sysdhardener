@@ -51,17 +51,29 @@ pub struct ManArgs {
     pub output_dir: Option<PathBuf>,
 }
 
+fn write_stdout(bytes: &[u8]) -> ProcessOutcome {
+    let mut stdout = std::io::stdout().lock();
+    match stdout.write_all(bytes) {
+        Ok(()) => ProcessOutcome::Success,
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => ProcessOutcome::Success,
+        Err(error) => ProcessOutcome::ProcessingFailed(Error::Io {
+            context: format!("cannot write stdout: {error}"),
+        }),
+    }
+}
+
 /// Run one `completions` invocation.
 #[must_use]
 pub fn run_completions(args: &CompletionsArgs) -> ProcessOutcome {
     let mut command = Cli::command();
+    let mut buffer = Vec::new();
     clap_complete::generate(
         args.shell.to_clap(),
         &mut command,
         "sysdhardener",
-        &mut std::io::stdout(),
+        &mut buffer,
     );
-    ProcessOutcome::Success
+    write_stdout(&buffer)
 }
 
 fn render_page(command: &clap::Command) -> Result<Vec<u8>, String> {
@@ -94,9 +106,9 @@ fn write_pages(command: &clap::Command, dir: &Path, prefix: &str) -> Result<(), 
             continue;
         }
         let child_prefix = if prefix.is_empty() {
-            "sysdhardener".to_owned()
+            command.get_name().to_owned()
         } else {
-            prefix.to_owned()
+            format!("{prefix}-{}", command.get_name())
         };
         write_pages(subcommand, dir, &child_prefix)?;
     }
@@ -124,11 +136,5 @@ pub fn run_man(args: &ManArgs) -> ProcessOutcome {
             return ProcessOutcome::ProcessingFailed(Error::Io { context: message });
         }
     };
-    let mut stdout = std::io::stdout().lock();
-    if let Err(error) = stdout.write_all(&page) {
-        return ProcessOutcome::ProcessingFailed(Error::Io {
-            context: format!("cannot write man page: {error}"),
-        });
-    }
-    ProcessOutcome::Success
+    write_stdout(&page)
 }

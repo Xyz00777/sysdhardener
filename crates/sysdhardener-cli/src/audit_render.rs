@@ -64,6 +64,12 @@ fn render_triggers(report: &AuditReport, out: &mut String) {
             trigger.found,
             trigger.masked
         );
+        if let Some(mismatch) = &trigger.mismatch {
+            let _ = writeln!(out, "  trigger_mismatch: {mismatch}");
+        }
+        if trigger.declared_by_service {
+            let _ = writeln!(out, "  trigger_declared_by_service: true");
+        }
         for fragment in &trigger.fragments {
             let _ = writeln!(out, "  trigger_fragment: {fragment}");
         }

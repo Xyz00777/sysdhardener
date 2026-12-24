@@ -114,16 +114,18 @@ Before opening a pull request or submitting changes, run the local CI verificati
 ./scripts/ci.sh
 ```
 
-This script verifies all 7 project gates in sequence:
+This script verifies all 9 project gates in sequence:
 1. `cargo fmt --check` (code formatting)
-2. `cargo clippy --all-targets -- -D warnings` (strict lints)
-3. `cargo test --all-targets` (test suite execution)
+2. `cargo clippy --workspace --all-targets --all-features -- -D warnings` (strict lints)
+3. `cargo test --workspace --all-features` (test suite execution)
 4. `scripts/check-source-size.sh` (250 pure-LOC ceiling)
 5. `scripts/check-nix-single-source.sh` (Nix dependency single source)
 6. `cargo deny check` (security advisories, licenses, and banned crates)
-7. `scripts/check-ci-single-source.sh` (GitHub Actions workflow consistency)
+7. `scripts/check-secrets.sh` (secret/credential scan)
+8. `scripts/check-ci-single-source.sh` (GitHub Actions workflow consistency)
+9. `scripts/check-script-lint.sh` (bash, shellcheck, Python compileall/ruff, actionlint)
 
-If all 7 gates pass, your contribution is ready for review!
+If all 9 gates pass, your contribution is ready for review!
 
 ### Pre-push release guard
 

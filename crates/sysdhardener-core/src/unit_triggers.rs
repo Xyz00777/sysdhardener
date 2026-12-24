@@ -2,8 +2,13 @@
 
 use serde::Serialize;
 
-use crate::unit_policy::{UnitParseError, redact_directive_value};
 use crate::unit_selection::{ResolvedUnit, UnitSearchPaths, resolve_unit};
+use crate::unit_trigger_parse::{
+    base_name, default_service_for, has_accept_yes, parse_declared_triggers,
+    parse_trigger_settings, selected_service, template_matches,
+};
+
+pub use crate::unit_trigger_parse::trigger_kind;
 
 /// Kind of systemd trigger unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,6 +55,10 @@ pub struct TriggerUnitInfo {
     pub found: bool,
     /// Whether the trigger unit is masked.
     pub masked: bool,
+    /// Whether the service declared this trigger with `TriggeredBy=`.
+    pub declared_by_service: bool,
+    /// Relationship or declaration mismatch, when present.
+    pub mismatch: Option<String>,
     /// Selected fragment source paths.
     pub fragments: Vec<String>,
     /// Parsed trigger settings in application order.
@@ -67,137 +76,68 @@ pub struct TriggerResolution {
     pub triggers: Vec<TriggerUnitInfo>,
 }
 
-/// Return the trigger kind for a `.socket` or `.timer` unit name.
-#[must_use]
-#[allow(
-    clippy::case_sensitive_file_extension_comparisons,
-    reason = "systemd unit type suffixes are lowercase and case-sensitive"
-)]
-pub fn trigger_kind(unit: &str) -> Option<TriggerKind> {
-    if unit.ends_with(".socket") {
-        Some(TriggerKind::Socket)
-    } else if unit.ends_with(".timer") {
-        Some(TriggerKind::Timer)
-    } else {
-        None
-    }
-}
-
-fn base_name(unit: &str) -> Option<&str> {
-    unit.strip_suffix(".socket")
-        .or_else(|| unit.strip_suffix(".timer"))
-        .or_else(|| unit.strip_suffix(".service"))
-}
-
-fn valid_key(key: &str) -> bool {
-    !key.is_empty()
-        && key
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-}
-
-fn parse_trigger_settings(
-    resolved: &ResolvedUnit,
-    kind: TriggerKind,
-) -> Result<Vec<TriggerSetting>, UnitParseError> {
-    let wanted = match kind {
-        TriggerKind::Socket => "Socket",
-        TriggerKind::Timer => "Timer",
-    };
-    let mut settings = Vec::new();
-    for fragment in &resolved.fragments {
-        let Some(text) = &fragment.text else {
-            continue;
-        };
-        let label = fragment
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map_or_else(|| fragment.path.display().to_string(), str::to_owned);
-        let mut section: Option<String> = None;
-        for (index, raw_line) in text.lines().enumerate() {
-            let line = raw_line.trim();
-            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-                continue;
-            }
-            if let Some(rest) = line.strip_prefix('[') {
-                let Some(name) = rest.strip_suffix(']') else {
-                    return Err(UnitParseError {
-                        source: label,
-                        line: index + 1,
-                        reason: "malformed section header",
-                    });
-                };
-                section = Some(name.trim().to_owned());
-                continue;
-            }
-            if section.as_deref() != Some(wanted) {
-                continue;
-            }
-            let Some((raw_key, raw_value)) = line.split_once('=') else {
-                return Err(UnitParseError {
-                    source: label,
-                    line: index + 1,
-                    reason: "assignment missing '='",
-                });
-            };
-            let key = raw_key.trim();
-            if !valid_key(key) {
-                return Err(UnitParseError {
-                    source: label,
-                    line: index + 1,
-                    reason: "invalid directive name",
-                });
-            }
-            let value = raw_value.trim();
-            settings.push(TriggerSetting {
-                directive: key.to_owned(),
-                value: redact_directive_value(key, value),
-                source: label.clone(),
-            });
-        }
-    }
-    Ok(settings)
+fn parse_error(error: &crate::unit_policy::UnitParseError) -> String {
+    format!(
+        "unit parse error in {}:{}: {}",
+        error.source, error.line, error.reason
+    )
 }
 
 fn trigger_info(
     unit: &str,
     kind: TriggerKind,
-    default_service: &str,
+    expected_service: Option<&str>,
+    declared: bool,
     paths: &UnitSearchPaths,
 ) -> Result<TriggerUnitInfo, String> {
     let resolved = resolve_unit(unit, paths)?;
     let settings = if resolved.missing || resolved.masked {
         Vec::new()
     } else {
-        parse_trigger_settings(&resolved, kind).map_err(|error| {
-            format!(
-                "unit parse error in {}:{}: {}",
-                error.source, error.line, error.reason
-            )
-        })?
+        parse_trigger_settings(&resolved, kind).map_err(|error| parse_error(&error))?
     };
-    let selector = match kind {
-        TriggerKind::Socket => "Service",
-        TriggerKind::Timer => "Unit",
+    let default_service = default_service_for(unit, kind, &settings);
+    let selected = selected_service(kind, &settings, &default_service);
+    let mismatch = if resolved.missing {
+        declared.then(|| "declared trigger unit was not found".to_owned())
+    } else {
+        expected_service.and_then(|expected| {
+            if selected == expected || template_matches(&selected, expected) {
+                None
+            } else {
+                Some(format!(
+                    "trigger selects service {selected} instead of {expected}"
+                ))
+            }
+        })
     };
-    let selected = settings
-        .iter()
-        .rev()
-        .find(|setting| setting.directive == selector)
-        .map_or_else(
-            || default_service.to_owned(),
-            |setting| setting.value.clone(),
-        );
     Ok(TriggerUnitInfo {
         unit: unit.to_owned(),
         kind,
         service: selected,
         found: !resolved.missing,
         masked: resolved.masked,
+        declared_by_service: declared,
+        mismatch,
         fragments: resolved.source_labels(),
         settings,
     })
+}
+
+fn candidate_unit(base: &str, kind: TriggerKind) -> String {
+    let suffix = match kind {
+        TriggerKind::Socket => ".socket",
+        TriggerKind::Timer => ".timer",
+    };
+    format!("{base}{suffix}")
+}
+
+fn is_related_fallback(info: &TriggerUnitInfo, service: &str, kind: TriggerKind) -> bool {
+    info.found
+        || info.masked
+            && (info.service == service
+                || template_matches(&info.service, service)
+                || (kind == TriggerKind::Socket && has_accept_yes(&info.settings)))
 }
 
 fn discover_triggers(
@@ -207,23 +147,64 @@ fn discover_triggers(
     let Some(base) = base_name(service) else {
         return Ok(Vec::new());
     };
-    let mut triggers = Vec::new();
-    for kind in [TriggerKind::Socket, TriggerKind::Timer] {
-        let suffix = match kind {
-            TriggerKind::Socket => ".socket",
-            TriggerKind::Timer => ".timer",
-        };
-        let unit = format!("{base}{suffix}");
-        let info = trigger_info(&unit, kind, service, paths)?;
-        if info.found || info.masked {
+    let mut triggers: Vec<TriggerUnitInfo> = Vec::new();
+    let mut push_unique = |info: TriggerUnitInfo| {
+        if let Some(existing) = triggers.iter_mut().find(|entry| entry.unit == info.unit) {
+            if info.declared_by_service {
+                existing.declared_by_service = true;
+            }
+            if existing.found || existing.masked {
+                if let Some(mismatch) = info.mismatch {
+                    existing.mismatch = Some(mismatch);
+                }
+            } else {
+                *existing = info;
+            }
+        } else {
             triggers.push(info);
         }
+    };
+    for kind in [TriggerKind::Socket, TriggerKind::Timer] {
+        let exact = trigger_info(
+            &candidate_unit(base, kind),
+            kind,
+            Some(service),
+            false,
+            paths,
+        )?;
+        if exact.found || exact.masked {
+            push_unique(exact);
+        }
+        if let Some((prefix, _instance)) = base.split_once('@') {
+            if !prefix.is_empty() {
+                let fallback = trigger_info(
+                    &candidate_unit(prefix, kind),
+                    kind,
+                    Some(service),
+                    false,
+                    paths,
+                )?;
+                if is_related_fallback(&fallback, service, kind) {
+                    push_unique(fallback);
+                }
+            }
+        }
+    }
+    let service_resolved = resolve_unit(service, paths)?;
+    for declared in
+        parse_declared_triggers(&service_resolved).map_err(|error| parse_error(&error))?
+    {
+        let Some(kind) = trigger_kind(&declared) else {
+            continue;
+        };
+        let info = trigger_info(&declared, kind, Some(service), true, paths)?;
+        push_unique(info);
     }
     Ok(triggers)
 }
 
 /// Resolve an audit request, mapping `.socket`/`.timer` inputs to their
-/// associated service and discovering sibling trigger units.
+/// associated service and discovering sibling or declared trigger units.
 ///
 /// # Errors
 /// Returns a stable parse/resolution message for malformed trigger units.
@@ -248,28 +229,13 @@ pub fn resolve_audit_unit(
     if trigger.missing {
         return Err(format!("unit {requested} was not found"));
     }
-    let default_service = base_name(requested)
-        .map(|base| format!("{base}.service"))
-        .ok_or_else(|| format!("cannot derive service name from {requested}"))?;
     let settings = if trigger.masked {
         Vec::new()
     } else {
-        parse_trigger_settings(&trigger, kind).map_err(|error| {
-            format!(
-                "unit parse error in {}:{}: {}",
-                error.source, error.line, error.reason
-            )
-        })?
+        parse_trigger_settings(&trigger, kind).map_err(|error| parse_error(&error))?
     };
-    let selector = match kind {
-        TriggerKind::Socket => "Service",
-        TriggerKind::Timer => "Unit",
-    };
-    let service_name = settings
-        .iter()
-        .rev()
-        .find(|setting| setting.directive == selector && !setting.value.is_empty())
-        .map_or(default_service, |setting| setting.value.clone());
+    let default_service = default_service_for(requested, kind, &settings);
+    let service_name = selected_service(kind, &settings, &default_service);
     let service = resolve_unit(&service_name, paths)?;
     if service.missing {
         return Err(format!(
@@ -278,8 +244,7 @@ pub fn resolve_audit_unit(
     }
     let mut triggers = discover_triggers(&service_name, paths)?;
     if !triggers.iter().any(|entry| entry.unit == requested) {
-        let info = trigger_info(requested, kind, &service_name, paths)?;
-        triggers.insert(0, info);
+        triggers.insert(0, trigger_info(requested, kind, None, false, paths)?);
     }
     Ok(TriggerResolution {
         requested_unit: requested.to_owned(),

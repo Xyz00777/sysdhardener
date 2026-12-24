@@ -16,7 +16,13 @@ with pkgs;
   # Local syntax, shell, and signature validation.
   nixfmt
   shellcheck
+  actionlint
+  ruff
   cosign
+  zig
+  cargo-zigbuild
+  cargo-llvm-cov
+  cargo-mutants
 
   # Rust and eBPF toolchains. The locked nixpkgs (nixos-26.05) ships rustc 1.97.1,
   # which is greater than the workspace MSRV 1.87; the dev shell uses

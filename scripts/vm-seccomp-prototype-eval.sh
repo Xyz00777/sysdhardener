@@ -72,7 +72,10 @@ for name in partial single unsupported_arch unsupported_arm; do
   echo "$name rc=$rc out=$out"
   [[ $rc -eq 1 ]]
   echo "$out" | grep -q "refused=$expected"
-  ! echo "$out" | grep -q 'system_call_filter='
+  if echo "$out" | grep -q 'system_call_filter='; then
+    echo "refusal_$name emitted a filter unexpectedly" >&2
+    exit 1
+  fi
   echo "refusal_$name=PASS"
 done
 

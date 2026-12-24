@@ -10,7 +10,7 @@
 )]
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
 use crate::tracee::TraceeState;
 
@@ -21,7 +21,15 @@ use crate::tracee::TraceeState;
 pub(super) static FORWARD_SIGNAL: AtomicI32 = AtomicI32::new(0);
 
 static ALARM_FIRED: AtomicBool = AtomicBool::new(false);
-static TRACER_THREAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TRACER_THREAD: AtomicUsize = AtomicUsize::new(0);
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "libc::pthread_t is pointer-sized on supported Linux targets"
+)]
+fn current_thread() -> usize {
+    (unsafe { libc::pthread_self() }) as usize
+}
 
 /// Signal handler for `SIGTERM`/`SIGINT`/`SIGALRM`: publish the signal for the
 /// wait loop to forward to every tracee or record alarm expiry.
@@ -32,10 +40,9 @@ extern "C" fn handle_forward_signal(sig: libc::c_int) {
         ALARM_FIRED.store(true, Ordering::SeqCst);
     }
     let tracer = TRACER_THREAD.load(Ordering::SeqCst);
-    let self_id = unsafe { libc::pthread_self() };
-    if tracer != 0 && tracer != self_id {
+    if tracer != 0 && tracer != current_thread() {
         unsafe {
-            libc::pthread_kill(tracer, sig);
+            libc::pthread_kill(tracer as libc::pthread_t, sig);
         }
     }
 }
@@ -71,7 +78,7 @@ impl Drop for SignalGuard {
 )]
 pub(super) fn install_forward_handlers() -> SignalGuard {
     FORWARD_SIGNAL.store(0, Ordering::SeqCst);
-    TRACER_THREAD.store(unsafe { libc::pthread_self() }, Ordering::SeqCst);
+    TRACER_THREAD.store(current_thread(), Ordering::SeqCst);
     unsafe {
         let mut action: libc::sigaction = libc::sigaction {
             sa_sigaction: handle_forward_signal as *const () as libc::sighandler_t,
@@ -98,7 +105,7 @@ pub(super) fn install_forward_handlers() -> SignalGuard {
 /// Arm a real-time interval timer to deliver SIGALRM after `duration_ms`.
 pub(super) fn arm_timer(duration_ms: u64) {
     ALARM_FIRED.store(false, Ordering::SeqCst);
-    TRACER_THREAD.store(unsafe { libc::pthread_self() }, Ordering::SeqCst);
+    TRACER_THREAD.store(current_thread(), Ordering::SeqCst);
     let mut it: libc::itimerval = unsafe { std::mem::zeroed() };
     let sec = duration_ms / 1000;
     let usec = (duration_ms % 1000) * 1000;

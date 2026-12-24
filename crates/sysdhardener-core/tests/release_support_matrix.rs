@@ -52,8 +52,10 @@ fn support_matrix_is_explicit_and_documents_packaging_gaps() {
         "README must link the release support matrix"
     );
     assert!(
-        README.contains("glibc 2.35") && README.contains("musl build is not provided"),
-        "README must keep the documented glibc baseline and musl refusal"
+        README.contains("glibc 2.35")
+            && README.contains("x86_64-unknown-linux-musl")
+            && README.contains("aarch64-unknown-linux-gnu"),
+        "README must document the qualified glibc/musl/aarch64 release targets"
     );
 }
 
@@ -74,6 +76,11 @@ fn release_workflow_matches_the_documented_qualified_target() {
         "--remap-path-prefix",
         "sigstore/cosign-installer",
         "verify-reproducible-release.sh",
+        "generate-cli-assets.sh",
+        "package-release-artifact.sh",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "cargo zigbuild",
         "cosign sign-blob",
         ".bundle",
     ] {
@@ -101,26 +108,35 @@ fn release_workflow_matches_the_documented_qualified_target() {
         }
     }
     assert!(
-        !RELEASE_WORKFLOW.contains("aarch64-unknown-linux-gnu")
-            && !RELEASE_WORKFLOW.contains("x86_64-unknown-linux-musl"),
-        "release workflow must not claim unqualified targets"
+        RELEASE_WORKFLOW.contains("aarch64-unknown-linux-gnu")
+            && RELEASE_WORKFLOW.contains("x86_64-unknown-linux-musl"),
+        "release workflow must build all qualified release targets"
     );
 }
 
 #[test]
 fn qualification_script_accepts_only_qualified_target() {
-    let supported = Command::new("python3")
-        .arg(script_path())
-        .args(["--target", "x86_64-unknown-linux-gnu"])
-        .output()
-        .expect("python3 runs qualification script");
-    assert!(supported.status.success());
-    assert!(String::from_utf8_lossy(&supported.stdout).contains("QUALIFIED"));
-
     for target in [
+        "x86_64-unknown-linux-gnu",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl",
+    ] {
+        let supported = Command::new("python3")
+            .arg(script_path())
+            .args(["--target", target])
+            .output()
+            .expect("python3 runs qualification script");
+        assert!(supported.status.success(), "target {target}");
+        assert!(
+            String::from_utf8_lossy(&supported.stdout).contains("QUALIFIED"),
+            "target {target}"
+        );
+    }
+
+    for target in [
         "riscv64gc-unknown-linux-gnu",
+        "armv7-unknown-linux-gnueabihf",
+        "x86_64-apple-darwin",
     ] {
         let refused = Command::new("python3")
             .arg(script_path())

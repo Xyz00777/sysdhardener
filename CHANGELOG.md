@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0]
+
+- Complete hardening-states roadmap phases 0-5: output-run manifest/invalidation, strict `--require-actionable` exit 6, capture provenance/window merging, directive registry/inventory, offline unit audit and candidate guard, `doctor`/`explain`, extended SD/EXT/NET/PRIV/RES assessments, policy profiles/baselines/exceptions/drift, report formats (Markdown/HTML/SARIF/NixOS/JSON), history/fleet commands, and VM qualification matrices.
+- Add live observer metadata for fd/inheritance, errno/denied, socket-unit correlation, mount target/remount, mmap path/protection, and endpoint rotation/DNS uncertainty.
+- Add real-service VM qualification (`vm-real-services-matrix.sh`): nginx normal/maintenance captures with reload and log rotation, Redis attach/audit, OpenSSH handshake capture, and socket/timer activation with trigger audit discovery.
+- Add read-only CI integration wrapper (`scripts/ci-gate.sh`), CI/SARIF/drift threat guidance, `completions` and `man` commands, per-user unit audit (`--user`), socket/timer trigger discovery, `audit --diff`, and workload-coverage reporting.
+- Harden file inputs and outputs with safe single-handle reads, symlink/non-regular-file refusal for data artifacts, atomic private baseline/man writes, `O_NOFOLLOW` trace files, and expanded URL/environment/path credential redaction.
+- Expand fuzzing to parser, decoder, baseline JSON, policy comparison, and report rendering targets (60s per target locally), add a 1M-event deterministic soak script/workflow, and run the experimental seccomp prototype VM evaluation.
+- Bump release metadata to 0.12.0 and prepare release qualification for `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-gnu`: package completions/man pages and per-target SBOMs, verify artifacts with `scripts/check-release-qualification.py`, and add cross-target build/runtime smoke coverage (`scripts/test-cross-targets.sh`, qemu-aarch64 arm64 base rootfs, static musl host smoke).
+- Add `scripts/ci-gate.sh` CI wrapper and integration threat guidance; add `completions`/`man` CLI commands; support per-user unit audit (`audit --user`), template/instance and explicit `TriggeredBy=` trigger discovery with mismatch reporting, `audit --diff`, and workload-coverage reporting.
+- Harden file inputs and outputs (symlink/non-regular refusal, bounded single-handle reads, atomic private baseline/man writes, `O_NOFOLLOW` trace output) and add URL/environment/path credential redaction tests.
+- Expand fuzzing to 5 targets (parser, decoder, baseline JSON, policy comparison, report rendering) with 60-second local runs; add 1M-event deterministic soak and live capture soak scripts/workflows; add core coverage gate (`cargo-llvm-cov`, 85% lines; measured 88.98%), property tests for policy comparison and fixture merging, and mutation-testing script/workflow.
+- Extend real-service VM qualification to 26 checks (nginx, Redis, PostgreSQL 18.7, memcached 1.6.40, sshd, live socket/timer activation attach captures, and `audit --user` against a real systemd user manager); add disposable-VM seccomp prototype evaluation evidence and refresh architecture/operator runbook documentation.
+
 ## [0.11.0]
 
 - Package `bpf-observe` in release builds with the compiled eBPF object, add startup availability preflight (`architecture`, object symbols, cgroup v2, effective capabilities), and document the observation-mode comparison table. Add `scripts/vm-ebpf-matrix.sh` with fresh reference-VM evidence.

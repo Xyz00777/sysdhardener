@@ -24,6 +24,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Install script and workflow lint tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          python3 -m pip install --user --break-system-packages "ruff==0.17.4"
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
       # The single source of truth for the local gates is
       # scripts/ci.sh; this job runs it so local and CI cannot drift.
       - name: ci.sh (all repository gates)
@@ -48,6 +57,57 @@ jobs:
         env:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: python3 scripts/check-release-metadata.py
+
+  cross-targets:
+    name: cross-target-runtime
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.87.0
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Install cross targets and qemu-user
+        run: |
+          rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-musl
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+
+      - name: Cross-target build and runtime smoke
+        env:
+          ARM64_ROOTFS_DIR: ${{ runner.temp }}/sysdhardener-arm64-rootfs
+        run: |
+          set -euo pipefail
+          nix develop --command bash scripts/run-with-rustup-1.87.sh bash scripts/test-cross-targets.sh
+
+  coverage:
+    name: core-coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.87.0
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Core coverage gate
+        run: |
+          set -euo pipefail
+          nix develop --command bash scripts/run-with-rustup-1.87.sh bash scripts/check-coverage.sh
 
   deny:
     name: cargo-deny

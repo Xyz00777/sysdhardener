@@ -15,6 +15,8 @@ This document is the canonical architecture and design specification for **sysdh
 | **Wire Schemas** | [`docs/schemas.md`](schemas.md) | Input fixture and output JSON envelope specifications |
 | **Research & Registry** | [`docs/research.md`](research.md) | Authoritative source registry and syscall mapping |
 | **Validation & Host Baseline** | [`docs/validation.md`](validation.md) | Reference VM specification, benchmarks, and host checks |
+| **Operator Runbook** | [`docs/operator-runbook.md`](operator-runbook.md) | End-to-end capture, audit, baseline, CI, and release workflow |
+| **CI Integration** | [`docs/ci-integration.md`](ci-integration.md) | Read-only CI wrapper, threat model, and GitHub Actions example |
 | **Project Entry Point** | [`README.md`](../README.md) | CLI overview, installation, and usage instructions |
 
 ---
@@ -183,6 +185,18 @@ flowchart LR
 - **Version Gate:** Resolves the target from an explicit override, fixture metadata, or the `systemd --version` probe and withholds directives whose compatibility is unsupported or unknown.
 - **Recommendation Engine:** Evaluates observed aggregates against the directive compatibility database (`docs/research.md`) to generate provisional findings.
 - **Output Projection & Sinks:** Writes selected files (`hardening.conf`, `findings.txt`, `report.json`) with independent partial-failure isolation.
+
+### 5.1 Module Map (Implementation)
+
+| Area | Modules / scripts | Responsibility |
+| --- | --- | --- |
+| Deterministic evidence | `fixture_parse`, `fixture_provenance`, `fixture_merge`, `aggregate`, `analysis*`, `outcome_class` | Fixture validation, window provenance, evidence aggregation, outcome separation, and deterministic analysis phases. |
+| Directive policy | `directive_registry*`, `systemd_version`, `policy_baseline`, `policy_compare*`, `policy_diff`, `unit_policy`, `unit_redaction` | Directive metadata/version gates, profile/baseline/drift logic, weakening classification, unified diffs, and credential redaction. |
+| Unit audit | `unit_selection`, `unit_triggers`, `unit_trigger_parse`, `unit_assessment*` | System/user search paths, drop-ins/masks, socket/timer/template trigger discovery, explicit `TriggeredBy=` mismatch reporting, and SD/EXT/NET/PRIV/RES assessments. |
+| Diagnostics and reporting | `workload_coverage`, `report_formats`, `history_diff`, `fleet_inventory`, `run_explain`, `run_report` | Scenario/window coverage, exercised vs inferred-absent domains, SARIF/Markdown/HTML/NixOS/JSON rendering, history and fleet inventory. |
+| I/O safety | `safe_io`, `atomic_write`, `sinks*`, `finalize` | Single-handle regular-file reads, symlink/non-regular refusal, size limits, private atomic writes, and output-run manifest invalidation. |
+| CLI surface | `cli`, `cli_ops`, `cli_policy`, `cli_generate`, `dispatch`, `run_*` | Analyze/observe/attach/bpf-observe, audit/doctor/explain, policy, report/history/fleet, completions/man, and read-only CI wrapper integration. |
+| Qualification | `scripts/vm-*`, `scripts/soak-*`, `scripts/test-cross-targets.sh`, `scripts/package-release-artifact.sh`, `scripts/check-release-qualification.py` | Disposable-VM behavioral matrices, live capture soak, large-fixture soak, cross-target runtime smoke, and release artifact qualification. |
 
 ---
 

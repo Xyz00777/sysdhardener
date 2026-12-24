@@ -75,9 +75,15 @@ comparisons.
 For a service audit, sibling `<base>.socket` and `<base>.timer` units found in
 the selected search paths are reported in `triggers` with their selected
 fragments and parsed `[Socket]`/`[Timer]` settings (for example
-`ListenStream=`, `Service=`, `OnCalendar=`, and `Unit=`). Auditing a `.socket`
-or `.timer` unit maps the request to the service it activates (using the
-trigger's `Service=`/`Unit=` value or the matching `<base>.service`) and keeps
+`ListenStream=`, `Service=`, `OnCalendar=`, and `Unit=`). Template and instance
+units are supported (`worker@bar.service` resolves `worker@bar.socket`/`.timer`;
+`worker@.service` resolves `worker@.socket`/`.timer`; a non-template
+`foo.socket` with `Accept=yes` maps to `foo@.service`). Explicit
+`[Unit] TriggeredBy=` declarations are included even when missing; each trigger
+reports `declared_by_service`, `found`, and a `mismatch` note when it selects a
+different service or a declared unit is absent. Auditing a `.socket` or
+`.timer` unit maps the request to the service it activates (using the trigger's
+`Service=`/`Unit=` value or the derived default service) and keeps
 `requested_unit` in the report. This is metadata only: activation behavior is
 never started, stopped, or reloaded by the audit.
 

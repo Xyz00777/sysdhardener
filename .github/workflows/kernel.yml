@@ -57,6 +57,28 @@ jobs:
           --max-seconds 60
           --max-rss-mb 1024
 
+  mutants:
+    name: mutation-testing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.87.0
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Parser and evidence-gate mutation testing
+        env:
+          MUTANTS_TIMEOUT: "90"
+        run: |
+          set -euo pipefail
+          nix develop --command bash scripts/run-with-rustup-1.87.sh bash scripts/check-mutants.sh
+
   fuzz:
     name: bounded-fuzz-smoke
     runs-on: ubuntu-24.04

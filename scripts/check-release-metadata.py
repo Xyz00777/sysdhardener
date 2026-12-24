@@ -8,7 +8,6 @@ import sys
 import tomllib
 from pathlib import Path
 
-
 CLI_MANIFEST = "crates/sysdhardener-cli/Cargo.toml"
 CHANGELOG = "CHANGELOG.md"
 STABLE_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")

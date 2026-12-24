@@ -119,6 +119,7 @@ mod unit_policy;
 mod unit_policy_tokens;
 mod unit_redaction;
 mod unit_selection;
+mod unit_trigger_parse;
 mod unit_triggers;
 mod workload_coverage;
 

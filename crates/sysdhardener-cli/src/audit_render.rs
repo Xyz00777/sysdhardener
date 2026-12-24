@@ -10,7 +10,9 @@
 use std::fmt::Write as _;
 
 use serde::Serialize;
-use sysdhardener_core::{EffectivePolicy, Error, ProcessOutcome, UnitIdentity, UnitOrigin};
+use sysdhardener_core::{
+    EffectivePolicy, Error, ProcessOutcome, TriggerUnitInfo, UnitIdentity, UnitOrigin,
+};
 
 use crate::cli_ops::AuditArgs;
 use crate::unit_runtime::{LoadedView, ViewDifference};
@@ -28,14 +30,18 @@ pub(crate) struct CandidateAudit {
     pub(crate) comparison: sysdhardener_core::PolicyComparison,
     pub(crate) verification: TemporaryVerification,
     pub(crate) blocked: bool,
+    pub(crate) diff: String,
 }
 
 #[derive(Debug, Serialize)]
 pub(crate) struct AuditReport {
     pub(crate) unit: String,
+    pub(crate) requested_unit: String,
+    pub(crate) user: bool,
     pub(crate) masked: bool,
     pub(crate) missing: bool,
     pub(crate) fragments: Vec<FragmentInfo>,
+    pub(crate) triggers: Vec<TriggerUnitInfo>,
     pub(crate) loaded: LoadedView,
     pub(crate) differences: Vec<ViewDifference>,
     pub(crate) policy: EffectivePolicy,
@@ -47,14 +53,45 @@ pub(crate) struct AuditReport {
     pub(crate) candidate: Option<CandidateAudit>,
 }
 
+fn render_triggers(report: &AuditReport, out: &mut String) {
+    for trigger in &report.triggers {
+        let _ = writeln!(
+            out,
+            "trigger_unit: {} kind={} service={} found={} masked={}",
+            trigger.unit,
+            trigger.kind.as_str(),
+            trigger.service,
+            trigger.found,
+            trigger.masked
+        );
+        for fragment in &trigger.fragments {
+            let _ = writeln!(out, "  trigger_fragment: {fragment}");
+        }
+        for setting in &trigger.settings {
+            let _ = writeln!(
+                out,
+                "  trigger_setting: {}={} source={}",
+                setting.directive, setting.value, setting.source
+            );
+        }
+    }
+}
+
 fn render_text(report: &AuditReport) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "unit: {}", report.unit);
+    let _ = writeln!(out, "requested_unit: {}", report.requested_unit);
+    let _ = writeln!(
+        out,
+        "scope: {}",
+        if report.user { "user" } else { "system" }
+    );
     let _ = writeln!(out, "masked: {}", report.masked);
     let _ = writeln!(out, "missing: {}", report.missing);
     for fragment in &report.fragments {
         let _ = writeln!(out, "fragment: {:?} {}", fragment.origin, fragment.path);
     }
+    render_triggers(report, &mut out);
     let _ = writeln!(out, "loaded_view_available: {}", report.loaded.available);
     for diff in &report.differences {
         let _ = writeln!(
@@ -138,6 +175,11 @@ pub(crate) fn print_result(args: &AuditArgs, report: &AuditReport) -> ProcessOut
                 context: format!("cannot serialize audit report: {error}"),
             }),
         }
+    } else if args.diff {
+        if let Some(candidate) = &report.candidate {
+            print!("{}", candidate.diff);
+        }
+        ProcessOutcome::Success
     } else {
         print!("{}", render_text(report));
         ProcessOutcome::Success

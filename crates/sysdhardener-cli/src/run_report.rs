@@ -7,27 +7,28 @@
 
 use serde::Serialize;
 use sysdhardener_core::{
-    Error, ProcessOutcome, compare_history, render_history_diff, to_html, to_markdown, to_nixos,
-    to_sarif,
+    Error, ProcessOutcome, compare_history, render_history_diff, summarize_workload,
+    to_html_with_workload, to_markdown_with_workload, to_nixos, to_sarif,
 };
 
 use crate::cli_ops::{HistoryArgs, ReportArgs};
-use crate::fixture_runner::analyze_fixture_path;
+use crate::fixture_runner::{analyze_fixture_path, analyze_fixture_path_with_fixture};
 
 /// Run one `report` invocation.
 #[must_use]
 pub fn run_report(args: &ReportArgs) -> ProcessOutcome {
-    let summary = match analyze_fixture_path(
+    let (summary, fixture) = match analyze_fixture_path_with_fixture(
         &args.fixture,
         args.target_systemd_version,
         args.max_trace_events,
     ) {
-        Ok(summary) => summary,
+        Ok(result) => result,
         Err(outcome) => return outcome,
     };
+    let workload = summarize_workload(&fixture);
     let rendered = match args.format.as_str() {
-        "markdown" => to_markdown(&summary.findings),
-        "html" => to_html(&summary.findings),
+        "markdown" => to_markdown_with_workload(&summary.findings, Some(&workload)),
+        "html" => to_html_with_workload(&summary.findings, Some(&workload)),
         "sarif" => to_sarif(&summary.findings),
         "nixos" => to_nixos(&args.service, &summary.findings),
         "json" => match String::from_utf8(summary.report_bytes) {

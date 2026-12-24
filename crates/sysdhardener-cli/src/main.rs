@@ -39,6 +39,7 @@ pub(crate) mod cli;
 pub(crate) mod cli_attach;
 #[cfg(feature = "bpf-observe")]
 pub(crate) mod cli_bpf;
+pub(crate) mod cli_generate;
 pub(crate) mod cli_identity;
 pub(crate) mod cli_merge;
 pub(crate) mod cli_observe;

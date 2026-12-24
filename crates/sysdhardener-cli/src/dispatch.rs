@@ -9,8 +9,8 @@
 use crate::bpf_observe;
 use crate::cli::Commands;
 use crate::{
-    app, cli, cli_merge, cli_policy, live_modes, run_audit, run_doctor, run_explain, run_fleet,
-    run_policy, run_report, tracing_init,
+    app, cli, cli_generate, cli_merge, cli_policy, live_modes, run_audit, run_doctor, run_explain,
+    run_fleet, run_policy, run_report, tracing_init,
 };
 use clap::Parser as _;
 use std::process::ExitCode;
@@ -109,6 +109,8 @@ pub(crate) fn run_command(command: &Commands) -> ExitCode {
             }
             finish(run_policy::run_policy(args))
         }
+        Commands::Completions(args) => finish(cli_generate::run_completions(args)),
+        Commands::Man(args) => finish(cli_generate::run_man(args)),
     }
 }
 

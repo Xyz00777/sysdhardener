@@ -77,6 +77,7 @@ mod path_norm;
 mod policy_baseline;
 mod policy_compare;
 mod policy_compare_rules;
+mod policy_diff;
 mod ports;
 mod privilege_transition;
 mod probe;
@@ -116,6 +117,8 @@ mod unit_assessment_phase4;
 mod unit_policy;
 mod unit_policy_tokens;
 mod unit_selection;
+mod unit_triggers;
+mod workload_coverage;
 
 pub use aggregate::{
     AddressFamilyAggregate, AddressFamilyBundle, aggregate_address_family_evidence,
@@ -190,6 +193,7 @@ pub use policy_compare::{
     ChangeClass, PolicyChange, PolicyComparison, compare_policies, policy_implications,
     validate_policy,
 };
+pub use policy_diff::render_policy_diff;
 pub use ports::{Capability, CapabilityProbe, EventSource, OutputSink, combine_visibility};
 pub use privilege_transition::{
     PrivilegeTransition, PrivilegeTransitionKind, privilege_transitions,
@@ -212,7 +216,10 @@ pub use recommendation::{
     ValidationProcedure, recommend_restrict_address_families,
 };
 pub use report::{Report, serialize_report_v2};
-pub use report_formats::{rendered_finding_value, to_html, to_markdown, to_nixos, to_sarif};
+pub use report_formats::{
+    rendered_finding_value, to_html, to_html_with_workload, to_markdown, to_markdown_with_workload,
+    to_nixos, to_sarif,
+};
 pub use schema::SchemaVersion;
 pub use seccomp_production::{
     SeccompMode, SeccompPolicy, SeccompRefusal, SeccompRequest, derive_seccomp_from_fixture,
@@ -243,4 +250,11 @@ pub use unit_policy::{
 };
 pub use unit_selection::{
     ResolvedUnit, SelectedFragment, UnitOrigin, UnitSearchPaths, resolve_unit,
+};
+pub use unit_triggers::{
+    TriggerKind, TriggerResolution, TriggerSetting, TriggerUnitInfo, resolve_audit_unit,
+    trigger_kind,
+};
+pub use workload_coverage::{
+    WorkloadActivity, WorkloadCoverage, WorkloadDomainCoverage, summarize_workload,
 };

@@ -13,7 +13,8 @@ use serde::Serialize;
 use sysdhardener_core::{
     AddressFamily, Capability, CoverageQuality, Error, EventLoss, EvidenceDomainStatus, Finding,
     LinuxCapability, ProcessOutcome, RestrictAddressFamilies, SystemdCompatibility, SystemdVersion,
-    parse_fixture, project_detailed, run_analysis_from_fixture,
+    WorkloadCoverage, parse_fixture, project_detailed, run_analysis_from_fixture,
+    summarize_workload,
 };
 
 use crate::cli_ops::ExplainArgs;
@@ -39,6 +40,7 @@ struct ExplainedFinding {
 
 #[derive(Debug, Serialize)]
 struct ExplainReport {
+    workload_coverage: WorkloadCoverage,
     target_systemd_version: Option<u32>,
     capture_kernel_version: Option<String>,
     capture_systemd_version: Option<u32>,
@@ -101,6 +103,15 @@ fn render_text(report: &ExplainReport) -> String {
     );
     let _ = writeln!(out, "actionable: {}", report.actionable);
     let _ = writeln!(out, "withheld_reason: {:?}", report.withheld_reason);
+    let workload = &report.workload_coverage;
+    let _ = writeln!(
+        out,
+        "workload: scenarios={:?} missing_scenarios={:?} windows={} duration_ms={}",
+        workload.scenarios,
+        workload.missing_scenarios,
+        workload.windows_evaluated,
+        workload.duration_ms
+    );
     for status in &report.evidence {
         let _ = writeln!(
             out,
@@ -108,6 +119,17 @@ fn render_text(report: &ExplainReport) -> String {
             status.domain().as_str(),
             status.state(),
             status.detail()
+        );
+    }
+    for domain in &workload.domains {
+        let _ = writeln!(
+            out,
+            "workload_domain: {} activity={:?} events={} outcomes={:?} detail={}",
+            domain.domain.as_str(),
+            domain.activity.as_str(),
+            domain.events,
+            domain.outcomes,
+            domain.detail
         );
     }
     for finding in &report.findings {
@@ -199,6 +221,7 @@ pub fn run_explain(args: &ExplainArgs) -> ProcessOutcome {
         })
         .collect();
     let report = ExplainReport {
+        workload_coverage: summarize_workload(&fixture),
         target_systemd_version: resolved_target.map(|version| version.major),
         capture_kernel_version: fixture.capture_kernel_version().map(ToOwned::to_owned),
         capture_systemd_version: fixture.capture_systemd_version(),

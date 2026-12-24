@@ -94,6 +94,10 @@ pub enum Commands {
     Fleet(crate::cli_ops::FleetArgs),
     /// Manage policy profiles, baselines, and drift checks.
     Policy(crate::cli_policy::PolicyArgs),
+    /// Generate shell completions for bash, zsh, fish, PowerShell, or Elvish.
+    Completions(crate::cli_generate::CompletionsArgs),
+    /// Render man pages to stdout or write all pages to a directory.
+    Man(crate::cli_generate::ManArgs),
 }
 pub use crate::cli_attach::AttachArgs;
 pub use crate::cli_observe::ObserveArgs;

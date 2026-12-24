@@ -54,6 +54,12 @@ with code `6` while still preserving its detailed and JSON reports if
 requested. The same capture must produce byte-identical report artifacts on
 every replay. Replay does not rerun the target.
 
+`explain` and Markdown/HTML `report` output include workload coverage: which
+evidence domains were actually exercised by the captured events, which were
+only inferred absent in a complete window, and which remain unknown under
+degraded coverage. They also report recorded/missing scenarios and the number
+of non-overlapping windows, so a single-window capture cannot look complete.
+
 ## Merge windows
 
 ```sh

@@ -192,7 +192,16 @@ fn binary_surface_exposes_no_auto_apply_or_install_command() {
         expected.insert(3, "bpf-observe");
     }
     expected.extend([
-        "doctor", "explain", "audit", "report", "history", "fleet", "policy", "help",
+        "doctor",
+        "explain",
+        "audit",
+        "report",
+        "history",
+        "fleet",
+        "policy",
+        "completions",
+        "man",
+        "help",
     ]);
     assert_eq!(
         names, expected,

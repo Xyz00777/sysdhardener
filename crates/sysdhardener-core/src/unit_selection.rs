@@ -64,6 +64,38 @@ impl UnitSearchPaths {
         }
     }
 
+    /// Default per-user systemd unit search paths, highest precedence first.
+    ///
+    /// Uses `XDG_CONFIG_HOME`/`HOME` and `XDG_DATA_HOME` when set, then the
+    /// standard system-wide user unit directories. Reads environment values
+    /// only; never queries or reloads the user manager.
+    #[must_use]
+    pub fn user() -> Self {
+        use std::env;
+        let non_empty = |key: &str| env::var_os(key).filter(|value| !value.is_empty());
+        let config_home = non_empty("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| non_empty("HOME").map(|home| PathBuf::from(home).join(".config")));
+        let data_home = non_empty("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| non_empty("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+        let mut dirs = Vec::new();
+        if let Some(home) = config_home {
+            dirs.push(home.join("systemd/user"));
+        }
+        dirs.push(PathBuf::from("/etc/systemd/user"));
+        dirs.push(PathBuf::from("/run/systemd/user"));
+        if let Some(runtime) = non_empty("XDG_RUNTIME_DIR") {
+            dirs.push(PathBuf::from(runtime).join("systemd/user"));
+        }
+        if let Some(home) = data_home {
+            dirs.push(home.join("systemd/user"));
+        }
+        dirs.push(PathBuf::from("/usr/local/lib/systemd/user"));
+        dirs.push(PathBuf::from("/usr/lib/systemd/user"));
+        Self { dirs }
+    }
+
     /// Explicit ordered search paths, highest precedence first.
     #[must_use]
     pub const fn new(dirs: Vec<PathBuf>) -> Self {

@@ -13,6 +13,7 @@ use crate::capability::LinuxCapability;
 use crate::finding::Finding;
 use crate::fixture::AddressFamily;
 use crate::unit_policy::redact_directive_value;
+use crate::workload_coverage::WorkloadCoverage;
 
 fn family_tag(family: &AddressFamily) -> String {
     match family {
@@ -106,9 +107,67 @@ fn escape_html(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Render findings as Markdown.
+fn markdown_workload(coverage: &WorkloadCoverage) -> String {
+    let mut out = String::from(
+        "## Workload coverage\n\n| Scenario | Windows | Duration (ms) | Seen | Dropped | Truncated |\n| --- | --- | --- | --- | --- | --- |\n",
+    );
+    let scenarios = if coverage.scenarios.is_empty() {
+        "<unspecified>".to_owned()
+    } else {
+        coverage.scenarios.join(", ")
+    };
+    let _ = writeln!(
+        out,
+        "| {} | {} | {} | {} | {} | {} |\n",
+        scenarios,
+        coverage.windows_evaluated,
+        coverage.duration_ms,
+        coverage.seen_events,
+        coverage.dropped_events,
+        coverage.truncated
+    );
+    out.push_str("| Domain | Activity | Events | Success | Denied | Failed | Unknown | Detail |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n");
+    for domain in &coverage.domains {
+        let _ = writeln!(
+            out,
+            "| `{}` | {:?} | {} | {} | {} | {} | {} | {} |",
+            domain.domain.as_str(),
+            domain.activity.as_str(),
+            domain.events,
+            domain.outcomes.success,
+            domain.outcomes.denied,
+            domain.outcomes.failed,
+            domain.outcomes.unknown,
+            domain.detail
+        );
+    }
+    out
+}
+
+fn html_workload(coverage: &WorkloadCoverage) -> String {
+    let mut out = String::from(
+        "<h2>Workload coverage</h2><table border=\"1\"><thead><tr><th>Domain</th><th>Activity</th><th>Events</th><th>Detail</th></tr></thead><tbody>",
+    );
+    for domain in &coverage.domains {
+        let _ = write!(
+            out,
+            "<tr><td><code>{}</code></td><td>{:?}</td><td>{}</td><td>{}</td></tr>",
+            escape_html(domain.domain.as_str()),
+            domain.activity.as_str(),
+            domain.events,
+            escape_html(domain.detail)
+        );
+    }
+    out.push_str("</tbody></table>");
+    out
+}
+
+/// Render findings as Markdown with an optional workload-coverage section.
 #[must_use]
-pub fn to_markdown(findings: &[Finding]) -> String {
+pub fn to_markdown_with_workload(
+    findings: &[Finding],
+    workload: Option<&WorkloadCoverage>,
+) -> String {
     let mut out = String::from(
         "# sysdhardener report\n\n| Directive | Value | Advisory | Compatibility | Coverage |\n| --- | --- | --- | --- | --- |\n",
     );
@@ -124,12 +183,22 @@ pub fn to_markdown(findings: &[Finding]) -> String {
             finding.coverage()
         );
     }
+    if let Some(coverage) = workload {
+        out.push('\n');
+        out.push_str(&markdown_workload(coverage));
+    }
     out
 }
 
-/// Render findings as a self-contained HTML report.
+/// Render findings as Markdown.
 #[must_use]
-pub fn to_html(findings: &[Finding]) -> String {
+pub fn to_markdown(findings: &[Finding]) -> String {
+    to_markdown_with_workload(findings, None)
+}
+
+/// Render findings as a self-contained HTML report with optional workload coverage.
+#[must_use]
+pub fn to_html_with_workload(findings: &[Finding], workload: Option<&WorkloadCoverage>) -> String {
     let mut out = String::from(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>sysdhardener report</title></head><body><h1>sysdhardener report</h1><table border=\"1\"><thead><tr><th>Directive</th><th>Value</th><th>Advisory</th><th>Compatibility</th></tr></thead><tbody>",
     );
@@ -143,8 +212,18 @@ pub fn to_html(findings: &[Finding]) -> String {
             escape_html(finding.systemd_compatibility().as_str())
         );
     }
-    out.push_str("</tbody></table></body></html>\n");
+    out.push_str("</tbody></table>");
+    if let Some(coverage) = workload {
+        out.push_str(&html_workload(coverage));
+    }
+    out.push_str("</body></html>\n");
     out
+}
+
+/// Render findings as a self-contained HTML report.
+#[must_use]
+pub fn to_html(findings: &[Finding]) -> String {
+    to_html_with_workload(findings, None)
 }
 
 fn nix_string(value: &str) -> String {

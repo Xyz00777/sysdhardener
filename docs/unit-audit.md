@@ -8,6 +8,7 @@ they never modify host units, reload systemd, or apply configuration.
 
 ```sh
 sysdhardener audit --unit my-service.service --offline --json
+sysdhardener audit --unit my-service.service --user --offline --json
 sysdhardener audit --unit-file /path/to/my-service.service --candidate ./candidate.conf
 ```
 
@@ -17,6 +18,14 @@ Resolution reads system unit search paths in precedence order:
 2. `/run/systemd/system`
 3. `/usr/local/lib/systemd/system`
 4. `/usr/lib/systemd/system`
+
+With `--user`, resolution reads the per-user search paths (highest precedence
+first): `$XDG_CONFIG_HOME/systemd/user` (or `$HOME/.config/systemd/user`),
+`/etc/systemd/user`, `/run/systemd/user`, `$XDG_RUNTIME_DIR/systemd/user`,
+`$XDG_DATA_HOME/systemd/user` (or `$HOME/.local/share/systemd/user`),
+`/usr/local/lib/systemd/user`, and `/usr/lib/systemd/user`. Without
+`--offline`, the loaded view is queried through `systemctl --user show`; the
+audit still never modifies or reloads user units.
 
 An empty unit file or `/dev/null` symlink in a higher-precedence directory
 masks lower-precedence units. Drop-ins are read from `<unit>.d/*.conf`, sorted
@@ -61,6 +70,17 @@ Secret-bearing directive values (`Environment`, `LoadCredential*`,
 `SetCredential*`) are always redacted as `<redacted>` in audit reports and
 comparisons.
 
+## Socket/timer-triggered units
+
+For a service audit, sibling `<base>.socket` and `<base>.timer` units found in
+the selected search paths are reported in `triggers` with their selected
+fragments and parsed `[Socket]`/`[Timer]` settings (for example
+`ListenStream=`, `Service=`, `OnCalendar=`, and `Unit=`). Auditing a `.socket`
+or `.timer` unit maps the request to the service it activates (using the
+trigger's `Service=`/`Unit=` value or the matching `<base>.service`) and keeps
+`requested_unit` in the report. This is metadata only: activation behavior is
+never started, stopped, or reloaded by the audit.
+
 ## Candidate guard and temporary verification
 
 `--candidate <PATH>` treats the file as a candidate drop-in merged after the
@@ -68,6 +88,11 @@ current effective unit. Policy comparison classifies each change as
 `stronger`, `weaker`, `ambiguous`, or `invalid`. Weakening changes, ambiguous
 semantic changes, invalid values, or failed verification block the candidate
 with a non-zero exit and preserve the audit report.
+
+`--diff` prints a unified diff between the current effective service policy and
+the candidate policy (the same redacted diff is available as `candidate.diff`
+in JSON). Credential-bearing values remain `<redacted>` in the diff, and the
+diff is review output only; it is never applied.
 
 When `systemd-analyze` is available, verification writes a disposable combined
 unit and candidate drop-in under a fresh temporary directory, runs
@@ -101,3 +126,9 @@ sysdhardener explain ./fixture.json --json --target-systemd-version 262
   coverage, event loss, contradictions, validation guidance, whether it reached
   `hardening.conf`, and the explicit suppression reason (for example
   `evidence_insufficient`, `advisory_only`, or compatibility unknown/unsupported).
+  It also includes `workload_coverage`: scenarios and missing scenarios,
+  non-overlapping windows, duration, event counts, and per-domain activity
+  (`exercised`, `inferred_absent`, `unknown`, or `not_applicable`) with
+  separated outcome counts. `report --format markdown|html` includes the same
+  workload-coverage summary as a section; an inferred absence is always
+  labeled provisional rather than proof of non-use.

@@ -8,21 +8,21 @@
 use std::path::Path;
 
 use sysdhardener_core::{
-    Capability, OutputSummary, ProcessOutcome, RestrictAddressFamilies, SystemdVersion,
+    Capability, Fixture, OutputSummary, ProcessOutcome, RestrictAddressFamilies, SystemdVersion,
     parse_fixture, run_analysis_from_fixture,
 };
 
 /// Analyze one fixture path with the standard replay visibility/target rules.
-pub(crate) fn analyze_fixture_path(
+pub(crate) fn analyze_fixture_path_with_fixture(
     path: &Path,
     target_systemd_version: Option<u32>,
     max_trace_events: usize,
-) -> Result<OutputSummary, ProcessOutcome> {
+) -> Result<(OutputSummary, Fixture), ProcessOutcome> {
     let bytes = crate::app::load_fixture_bytes(path)?;
     let fixture = parse_fixture(&bytes).map_err(ProcessOutcome::InvalidInput)?;
     let compatibility = RestrictAddressFamilies::record();
     let target = target_systemd_version.map(|major| SystemdVersion { major });
-    run_analysis_from_fixture(
+    let summary = run_analysis_from_fixture(
         &fixture,
         Capability::ExpectedRoot,
         &compatibility,
@@ -30,5 +30,15 @@ pub(crate) fn analyze_fixture_path(
         target,
         &[],
     )
-    .map_err(crate::app::classify_analysis_error)
+    .map_err(crate::app::classify_analysis_error)?;
+    Ok((summary, fixture))
+}
+
+pub(crate) fn analyze_fixture_path(
+    path: &Path,
+    target_systemd_version: Option<u32>,
+    max_trace_events: usize,
+) -> Result<OutputSummary, ProcessOutcome> {
+    analyze_fixture_path_with_fixture(path, target_systemd_version, max_trace_events)
+        .map(|(summary, _fixture)| summary)
 }

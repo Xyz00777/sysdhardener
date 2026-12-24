@@ -111,7 +111,8 @@ Resolve an installed or explicit unit offline, compare loaded/offline views, aud
 
 ```sh
 sysdhardener audit --unit my-service.service --offline --json
-sysdhardener audit --unit my-service.service --candidate ./candidate.conf
+sysdhardener audit --unit my-service.service --user --offline --json
+sysdhardener audit --unit my-service.service --candidate ./candidate.conf --diff
 sysdhardener doctor --json
 sysdhardener explain crates/sysdhardener-core/tests/fixtures/happy.json --json
 sysdhardener report crates/sysdhardener-core/tests/fixtures/happy.json --format sarif
@@ -120,9 +121,17 @@ sysdhardener fleet ./reports --json
 sysdhardener policy apply --profile strict --unit-file ./demo.service --fixture ./fixture.json --json
 sysdhardener policy approve --unit demo.service --unit-file ./demo.service --approved-by ops --baseline ./baseline.json
 sysdhardener policy drift --baseline ./baseline.json --unit-file ./demo.service --json
+sysdhardener completions bash
+sysdhardener man --output-dir ./man
 ```
 
-See [`docs/unit-audit.md`](docs/unit-audit.md) for override/reset/mask rules, assessment semantics, candidate weakening guards, and temporary offline verification.
+`audit` supports system and per-user units (`--user`), discovers associated
+`.socket`/`.timer` trigger units (and maps trigger-unit inputs to the service
+they activate), and can print a redacted unified `--diff` for candidate
+drop-ins. `explain` and Markdown/HTML reports include workload coverage that
+separates domains actually exercised from domains only inferred absent.
+
+See [`docs/unit-audit.md`](docs/unit-audit.md) for override/reset/mask rules, assessment semantics, candidate weakening guards, and temporary offline verification. For read-only CI/SARIF/drift patterns and their failure modes, see [`docs/ci-integration.md`](docs/ci-integration.md).
 
 ---
 
@@ -275,6 +284,10 @@ cargo test
 ./scripts/ci.sh   # Runs the full 8-gate CI verification suite
 ```
 
+For downstream pipeline integration, use the read-only wrapper in
+[`scripts/ci-gate.sh`](scripts/ci-gate.sh) and the workflow guidance in
+[`docs/ci-integration.md`](docs/ci-integration.md).
+
 For coding standards, architectural invariants (including the 250 pure-LOC ceiling), and development guidelines, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ---
@@ -291,6 +304,7 @@ For coding standards, architectural invariants (including the 250 pure-LOC ceili
 | **Capture, Replay, and Merge** | [`docs/capture-replay.md`](docs/capture-replay.md) |
 | **Unit Audit and Diagnostics** | [`docs/unit-audit.md`](docs/unit-audit.md) |
 | **Policy Profiles and Drift** | [`docs/policy-profiles.md`](docs/policy-profiles.md) |
+| **CI Integration** | [`docs/ci-integration.md`](docs/ci-integration.md) |
 | **Directive Coverage Matrix** | [`docs/directive-coverage.md`](docs/directive-coverage.md) |
 | **Directive Regression Matrix** | [`docs/regression-matrix.md`](docs/regression-matrix.md) |
 | **Runtime Qualification Matrix** | [`docs/qualification-matrix.md`](docs/qualification-matrix.md) |

@@ -22,6 +22,8 @@ pub struct ViewDifference {
 /// Loaded unit properties queried read-only through `systemctl show`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct LoadedView {
+    /// Manager scope queried (`system` or `user`).
+    pub scope: String,
     /// Whether the loaded view could be queried.
     pub available: bool,
     /// Why the view is unavailable, if it is.
@@ -59,15 +61,21 @@ fn cgroup_for_pid(pid: u32) -> Option<String> {
 
 /// Query the loaded unit view read-only; never reloads or restarts anything.
 #[must_use]
-pub fn query_loaded(unit: &str, offline: bool) -> LoadedView {
+pub fn query_loaded(unit: &str, offline: bool, user: bool) -> LoadedView {
+    let scope = if user { "user" } else { "system" }.to_owned();
     if offline {
         return LoadedView {
+            scope,
             available: false,
             unavailable_reason: Some("offline mode requested".to_owned()),
             ..LoadedView::default()
         };
     }
-    let output = Command::new("systemctl")
+    let mut command = Command::new("systemctl");
+    if user {
+        command.arg("--user");
+    }
+    let output = command
         .args([
             "show",
             "-p",
@@ -79,6 +87,7 @@ pub fn query_loaded(unit: &str, offline: bool) -> LoadedView {
         Ok(output) if output.status.success() => output,
         Ok(output) => {
             return LoadedView {
+                scope,
                 available: false,
                 unavailable_reason: Some(format!(
                     "systemctl show exited with {}: {}",
@@ -90,6 +99,7 @@ pub fn query_loaded(unit: &str, offline: bool) -> LoadedView {
         }
         Err(error) => {
             return LoadedView {
+                scope,
                 available: false,
                 unavailable_reason: Some(format!("systemctl unavailable: {error}")),
                 ..LoadedView::default()
@@ -118,6 +128,7 @@ pub fn query_loaded(unit: &str, offline: bool) -> LoadedView {
             .map(ToOwned::to_owned)
     };
     LoadedView {
+        scope,
         available: true,
         unavailable_reason: None,
         fragment_path: opt("FragmentPath"),

@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use sysdhardener_core::{
-    EffectivePolicy, Error, ProcessOutcome, ResolvedUnit, SelectedFragment, UnitFragment,
-    UnitOrigin, UnitParseError, UnitSearchPaths, assess_extended_unit_policy, assess_unit_policy,
-    compare_policies, policy_implications, resolve_unit, validate_policy,
+    EffectivePolicy, Error, ProcessOutcome, ResolvedUnit, SelectedFragment, TriggerResolution,
+    UnitFragment, UnitOrigin, UnitParseError, UnitSearchPaths, assess_extended_unit_policy,
+    assess_unit_policy, compare_policies, policy_implications, render_policy_diff,
+    resolve_audit_unit, validate_policy,
 };
 
 use crate::audit_render::{AuditReport, CandidateAudit, FragmentInfo, print_result};
@@ -72,25 +73,37 @@ pub(crate) fn explicit_unit(path: &Path) -> Result<ResolvedUnit, ProcessOutcome>
     })
 }
 
-fn resolve(args: &AuditArgs) -> Result<ResolvedUnit, ProcessOutcome> {
+fn resolve(args: &AuditArgs) -> Result<TriggerResolution, ProcessOutcome> {
     if let Some(path) = &args.unit_file {
-        return explicit_unit(path);
+        let explicit = explicit_unit(path)?;
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let paths = UnitSearchPaths::new(vec![parent]);
+        return resolve_audit_unit(&explicit.name, &paths)
+            .map_err(|error| invalid_input(format!("unit resolution failed: {error}")));
     }
     let name = args
         .unit
         .as_deref()
         .ok_or_else(|| invalid_input("audit requires --unit or --unit-file"))?;
     let paths = if args.unit_dirs.is_empty() {
-        UnitSearchPaths::system()
+        if args.user {
+            UnitSearchPaths::user()
+        } else {
+            UnitSearchPaths::system()
+        }
     } else {
         UnitSearchPaths::new(args.unit_dirs.clone())
     };
-    let resolved = resolve_unit(name, &paths)
+    let resolution = resolve_audit_unit(name, &paths)
         .map_err(|error| invalid_input(format!("unit resolution failed: {error}")))?;
-    if resolved.missing {
+    if resolution.service.missing {
         return Err(invalid_input(format!("unit {name} was not found")));
     }
-    Ok(resolved)
+    Ok(resolution)
 }
 
 fn policy_fragments(resolved: &ResolvedUnit) -> Vec<UnitFragment> {
@@ -110,14 +123,61 @@ fn policy_fragments(resolved: &ResolvedUnit) -> Vec<UnitFragment> {
         .collect()
 }
 
+fn build_candidate(
+    args: &AuditArgs,
+    resolved: &ResolvedUnit,
+    base_fragments: Vec<UnitFragment>,
+    current_policy: &EffectivePolicy,
+    candidate_text: Option<String>,
+) -> Result<Option<CandidateAudit>, ProcessOutcome> {
+    let Some(text) = candidate_text else {
+        return Ok(None);
+    };
+    let mut fragments = base_fragments;
+    let label = args
+        .candidate
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or("candidate.conf")
+        .to_owned();
+    fragments.push(UnitFragment {
+        label,
+        text: text.clone(),
+    });
+    let policy = match EffectivePolicy::parse(&fragments) {
+        Ok(policy) => policy,
+        Err(error) => return Err(parse_error(&error)),
+    };
+    let comparison = compare_policies(current_policy, &policy);
+    let verification = verify_candidate(&resolved.name, resolved, &text);
+    let blocked = comparison.blocked
+        || verification.unit_valid == Some(false)
+        || !verification.tool_available
+        || verification.security_error.is_some();
+    let diff = render_policy_diff(
+        &resolved.name,
+        &current_policy.redacted(),
+        &policy.redacted(),
+    );
+    Ok(Some(CandidateAudit {
+        policy: policy.redacted(),
+        comparison,
+        verification,
+        blocked,
+        diff,
+    }))
+}
+
 /// Run one `audit` invocation.
 #[must_use]
 pub fn run_audit(args: &AuditArgs) -> ProcessOutcome {
-    let resolved = match resolve(args) {
-        Ok(resolved) => resolved,
+    let resolution = match resolve(args) {
+        Ok(resolution) => resolution,
         Err(outcome) => return outcome,
     };
-    let base_fragments = policy_fragments(&resolved);
+    let resolved = &resolution.service;
+    let base_fragments = policy_fragments(resolved);
     let current_policy = match EffectivePolicy::parse(&base_fragments) {
         Ok(policy) => policy,
         Err(error) => return parse_error(&error),
@@ -126,51 +186,31 @@ pub fn run_audit(args: &AuditArgs) -> ProcessOutcome {
         Ok(text) => text,
         Err(outcome) => return outcome,
     };
-    let candidate = match candidate_text {
-        Some(text) => {
-            let mut fragments = base_fragments;
-            let label = args
-                .candidate
-                .as_ref()
-                .and_then(|path| path.file_name())
-                .and_then(|name| name.to_str())
-                .unwrap_or("candidate.conf")
-                .to_owned();
-            fragments.push(UnitFragment {
-                label,
-                text: text.clone(),
-            });
-            let policy = match EffectivePolicy::parse(&fragments) {
-                Ok(policy) => policy,
-                Err(error) => return parse_error(&error),
-            };
-            let comparison = compare_policies(&current_policy, &policy);
-            let verification = verify_candidate(&resolved.name, &resolved, &text);
-            let blocked = comparison.blocked
-                || verification.unit_valid == Some(false)
-                || !verification.tool_available
-                || verification.security_error.is_some();
-            Some(CandidateAudit {
-                policy: policy.redacted(),
-                comparison,
-                verification,
-                blocked,
-            })
-        }
-        None => None,
+    let candidate = match build_candidate(
+        args,
+        resolved,
+        base_fragments,
+        &current_policy,
+        candidate_text,
+    ) {
+        Ok(candidate) => candidate,
+        Err(outcome) => return outcome,
     };
     let loaded = if args.unit_file.is_some() {
         LoadedView {
+            scope: if args.user { "user" } else { "system" }.to_owned(),
             available: false,
             unavailable_reason: Some("explicit unit file; loaded view not queried".to_owned()),
             ..LoadedView::default()
         }
     } else {
-        query_loaded(&resolved.name, args.offline)
+        query_loaded(&resolved.name, args.offline, args.user)
     };
     let validation_errors = validate_policy(&current_policy);
     let report = AuditReport {
         unit: resolved.name.clone(),
+        requested_unit: resolution.requested_unit,
+        user: args.user,
         masked: resolved.masked,
         missing: resolved.missing,
         fragments: resolved
@@ -181,7 +221,8 @@ pub fn run_audit(args: &AuditArgs) -> ProcessOutcome {
                 origin: fragment.origin,
             })
             .collect(),
-        differences: compare_views(&resolved, Some(&current_policy), &loaded),
+        triggers: resolution.triggers,
+        differences: compare_views(resolved, Some(&current_policy), &loaded),
         loaded,
         identity: current_policy.identity(),
         implications: policy_implications(&current_policy),

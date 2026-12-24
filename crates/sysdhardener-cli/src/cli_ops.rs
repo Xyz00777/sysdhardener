@@ -125,6 +125,20 @@ pub struct AuditArgs {
     )]
     pub offline: bool,
 
+    /// Resolve per-user unit search paths and query `systemctl --user`.
+    #[arg(
+        long = "user",
+        help = "Audit per-user units using user search paths and systemctl --user."
+    )]
+    pub user: bool,
+
+    /// Emit a unified diff between the current policy and candidate drop-in.
+    #[arg(
+        long = "diff",
+        help = "Print a unified diff for --candidate instead of the audit report."
+    )]
+    pub diff: bool,
+
     /// Emit the audit report as JSON.
     #[arg(long = "json", help = "Print the audit report as JSON.")]
     pub json: bool,
@@ -141,7 +155,13 @@ impl AuditArgs {
                 Err("--unit must not be empty".to_owned())
             }
             (None, None) => Err("audit requires --unit <NAME> or --unit-file <PATH>".to_owned()),
-            _ => Ok(()),
+            _ => {
+                if self.diff && self.candidate.is_none() {
+                    Err("--diff requires --candidate <PATH>".to_owned())
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 }

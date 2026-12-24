@@ -107,6 +107,48 @@ replayed fixtures (matching explicit target resolution) and
 Probe units/files were cleaned up and the reference VM was returned to shut
 off state.
 
+## Real-service workload qualification (2026-12-24)
+
+On 2026-12-24, a feature-built CLI (`--features bpf-observe`, debug build
+SHA-256 `8bbb7dc7726879bd540c8e11ed37cee22671a5c1794653aedb41462714da3c8d`)
+was exercised on the disposable Ubuntu 26.04 reference VM (kernel
+`7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) with
+`scripts/vm-real-services-matrix.sh`. Result: `VM_REAL_SERVICES=PASS`,
+16/16 checks passed.
+
+Real service binaries on the VM were nginx `1.28.3`, Redis `8.0.5`,
+OpenSSH `10.2p1` (OpenSSL `3.5.5`), and Python `3.14.4`. Verified behavior:
+
+- **nginx (real service, two windows):** `observe` captured a `normal` window
+  (217 events) and a `maintenance` window (332 events) covering startup,
+  loopback HTTP requests, `SIGHUP` reload, access-log rotation with `SIGUSR1`,
+  post-rotation requests, and clean shutdown. Both captures recorded
+  executable, scenario, pid/cgroup attribution, inet/unix events, and
+  filesystem evidence. `merge-fixtures` merged them into independent windows;
+  replay, `explain`, and Markdown report recognized `normal` +
+  `maintenance`, `windows_evaluated >= 2`, and exercised address-family,
+  filesystem, and process-tree domains.
+- **Redis (systemd unit + `attach`):** a temporary systemd unit ran
+  `redis-server` on loopback; `attach` captured 173 events while a client
+  performed `SET`/`GET` and `SAVE`, recorded `attach_observed` execution
+  context and a valid fixture, and offline `audit` of the unit produced all 8
+  SD assessments.
+- **OpenSSH `sshd`:** an isolated `sshd -D` instance accepted a real public-key
+  SSH handshake using temporary host/client keys, producing a 631-event capture
+  with inet/inet6/netlink/unix and filesystem evidence; temporary test user and
+  keys were removed on exit.
+- **systemd socket/timer activation:** a real socket-activated Python service
+  served a request over `ListenStream=`, and a real `.timer` triggered a
+  oneshot service. `audit` discovered both trigger units for the service and
+  mapped `.socket`/`.timer` requests to the activated service, reporting
+  `ListenStream` and `OnActiveSec` metadata.
+- All live captures carried degraded coverage because known observer gaps are
+  recorded; actionable configuration was correctly withheld while replay,
+  report, explain, and audit outputs remained valid. Temporary units, SSH keys,
+  socket assets, and the test user were cleaned up by the script; reports and
+  fixtures remain under the private `/run/sysd-real-services.*` evidence
+  directory for inspection.
+
 ## Kernel-side and fuzz verification
 
 Stable CI stays separate from privileged/nightly work. `.github/workflows/kernel.yml`

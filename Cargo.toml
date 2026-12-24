@@ -67,6 +67,8 @@ missing_errors_doc = "allow"
 # writing `dep = { workspace = true }`.
 [workspace.dependencies]
 clap = { version = "4.5", default-features = false, features = ["std", "usage", "help", "error-context", "suggestions", "derive"] }
+clap_complete = { version = "4.5", default-features = false }
+clap_mangen = { version = "0.2", default-features = false }
 # `O_NOFOLLOW` constant for the sink open path. The tool is expected to
 # run as root, and `File::create` follows symlinks; opening the sink
 # destination with O_NOFOLLOW prevents a pre-placed symlink in an

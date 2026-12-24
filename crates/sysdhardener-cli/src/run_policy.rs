@@ -54,8 +54,9 @@ fn load_policy(path: &Path) -> Result<EffectivePolicy, ProcessOutcome> {
 }
 
 fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ProcessOutcome> {
-    let bytes = std::fs::read(path)
-        .map_err(|error| invalid(format!("cannot read {}: {error}", path.display())))?;
+    let bytes =
+        sysdhardener_core::read_regular_file(path, sysdhardener_core::MAX_INPUT_BYTES, false)
+            .map_err(|error| invalid(format!("cannot read {}: {error}", path.display())))?;
     serde_json::from_slice(&bytes)
         .map_err(|error| invalid(format!("invalid JSON in {}: {error}", path.display())))
 }
@@ -70,11 +71,8 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), ProcessOutcome
         std::fs::create_dir_all(parent)
             .map_err(|error| processing(format!("cannot create baseline dir: {error}")))?;
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    std::fs::write(&temporary, &bytes)
-        .map_err(|error| processing(format!("cannot write baseline: {error}")))?;
-    std::fs::rename(&temporary, path)
-        .map_err(|error| processing(format!("cannot replace baseline: {error}")))
+    sysdhardener_core::write_private_atomic(path, &bytes)
+        .map_err(|error| processing(format!("cannot write baseline: {error}")))
 }
 
 #[derive(Debug, Serialize)]

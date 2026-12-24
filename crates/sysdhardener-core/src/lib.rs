@@ -91,6 +91,7 @@ mod projection_seam;
 mod recommendation;
 mod report;
 mod report_formats;
+mod safe_io;
 mod schema;
 mod seccomp_findings;
 mod seccomp_production;
@@ -116,6 +117,7 @@ mod unit_assessment_extra;
 mod unit_assessment_phase4;
 mod unit_policy;
 mod unit_policy_tokens;
+mod unit_redaction;
 mod unit_selection;
 mod unit_triggers;
 mod workload_coverage;
@@ -219,6 +221,10 @@ pub use report::{Report, serialize_report_v2};
 pub use report_formats::{
     rendered_finding_value, to_html, to_html_with_workload, to_markdown, to_markdown_with_workload,
     to_nixos, to_sarif,
+};
+pub use safe_io::{
+    MAX_INPUT_BYTES, MAX_UNIT_BYTES, open_private_output, read_regular_file,
+    read_regular_file_to_string, write_private_atomic,
 };
 pub use schema::SchemaVersion;
 pub use seccomp_production::{

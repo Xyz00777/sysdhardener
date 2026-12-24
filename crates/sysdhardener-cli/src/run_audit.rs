@@ -28,9 +28,13 @@ fn parse_error(error: &UnitParseError) -> ProcessOutcome {
     ))
 }
 
-fn read_text(path: &Path) -> Result<String, ProcessOutcome> {
-    std::fs::read_to_string(path)
-        .map_err(|error| invalid_input(format!("cannot read {}: {error}", path.display())))
+fn read_text(path: &Path, allow_symlink: bool) -> Result<String, ProcessOutcome> {
+    sysdhardener_core::read_regular_file_to_string(
+        path,
+        sysdhardener_core::MAX_INPUT_BYTES,
+        allow_symlink,
+    )
+    .map_err(|error| invalid_input(format!("cannot read {}: {error}", path.display())))
 }
 
 #[allow(
@@ -43,7 +47,7 @@ pub(crate) fn explicit_unit(path: &Path) -> Result<ResolvedUnit, ProcessOutcome>
         .and_then(|name| name.to_str())
         .ok_or_else(|| invalid_input("unit file path has no file name"))?
         .to_owned();
-    let text = read_text(path)?;
+    let text = read_text(path, true)?;
     let mut fragments = vec![SelectedFragment {
         path: path.to_path_buf(),
         origin: UnitOrigin::UnitFile,
@@ -61,7 +65,7 @@ pub(crate) fn explicit_unit(path: &Path) -> Result<ResolvedUnit, ProcessOutcome>
             fragments.push(SelectedFragment {
                 path: dropin.clone(),
                 origin: UnitOrigin::DropIn,
-                text: Some(read_text(&dropin)?),
+                text: Some(read_text(&dropin, true)?),
             });
         }
     }
@@ -182,7 +186,12 @@ pub fn run_audit(args: &AuditArgs) -> ProcessOutcome {
         Ok(policy) => policy,
         Err(error) => return parse_error(&error),
     };
-    let candidate_text = match args.candidate.as_deref().map(read_text).transpose() {
+    let candidate_text = match args
+        .candidate
+        .as_deref()
+        .map(|path| read_text(path, false))
+        .transpose()
+    {
         Ok(text) => text,
         Err(outcome) => return outcome,
     };

@@ -189,6 +189,12 @@ filesystem paths, command arguments, service names, and compatibility/provenance
 metadata. Treat generated artifacts as host-confidential and review them before
 sharing. The `0600` mode limits local disclosure but does not redact the content.
 
+Input artifacts are treated as untrusted paths: fixture, baseline, exception,
+fleet-report, and candidate inputs reject symlinks and non-regular files; unit
+resolution allows systemd unit symlinks but validates the target is a regular
+file and reads from one opened handle. Policy and audit reports redact
+credential-bearing directive values and URL userinfo credentials.
+
 ## Concise projection
 
 The first line is exactly:

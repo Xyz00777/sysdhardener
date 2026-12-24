@@ -20,19 +20,21 @@ fn parse_report_entry(path: &Path) -> FleetUnitEntry {
         .and_then(|name| name.to_str())
         .unwrap_or("<report>")
         .to_owned();
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return FleetUnitEntry {
-                unit,
-                target_systemd_version: None,
-                actionable: false,
-                findings: 0,
-                directives: Vec::new(),
-                error: Some(format!("read failed: {error}")),
-            };
-        }
-    };
+    let bytes =
+        match sysdhardener_core::read_regular_file(path, sysdhardener_core::MAX_INPUT_BYTES, false)
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return FleetUnitEntry {
+                    unit,
+                    target_systemd_version: None,
+                    actionable: false,
+                    findings: 0,
+                    directives: Vec::new(),
+                    error: Some(format!("read failed: {error}")),
+                };
+            }
+        };
     let value: serde_json::Value = match serde_json::from_slice(&bytes) {
         Ok(value) => value,
         Err(error) => {
@@ -119,7 +121,10 @@ pub fn run_fleet(args: &FleetArgs) -> ProcessOutcome {
     let mut parsed = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_file() && path.extension().is_some_and(|ext| ext == "json") {
+        let inspectable = path
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() || meta.file_type().is_symlink());
+        if inspectable && path.extension().is_some_and(|ext| ext == "json") {
             parsed.push(parse_report_entry(&path));
         }
     }

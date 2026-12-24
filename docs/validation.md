@@ -22,7 +22,7 @@ The reference VM was verified on 2026-08-22 as Ubuntu 26.04 LTS (resolute), x86_
 
 ## Performance findings
 
-The release fixture pipeline scales linearly at roughly 2 microseconds per event. The 1M-event case took about 2.38 seconds and peaked at about 558 MiB RSS on 2026-12-13 (release build). The documented budget for the 1M-event fixture is 5 seconds and 768 MiB RSS. Parsing dominates runtime; aggregation, recommendation, projection, and serialization operate on the small per-family aggregate and are effectively constant-size after parsing.
+The release fixture pipeline scales linearly with event count. The 1M-event case took about 2.38 seconds and peaked at about 558 MiB RSS on 2026-12-13 (release build) for the original address-family fixture. A heavier 2026-12-24 soak fixture mixing filesystem, capability, syscall, and address-family events (1,000,000 events, 176,055,886 bytes) passed repeated deterministic replay with release binary SHA-256 `4af15acd61c2ce4a16a7b006ced5d554bae68017d0242275148a467128ea749d`: first cold run 22.232 s, warm run 8.458 s, peak RSS 695.6 MiB, identical report SHA-256 `c1136dda2ea7a4f7363fe9aa5c3c3bb32a8645a24148840c625f46495a89f6a3`, within the 30 s / 768 MiB soak budget. Parsing and filesystem evidence aggregation dominate runtime; aggregation, recommendation, projection, and serialization operate on small per-family aggregates. The nightly soak job relaxes the 1M stress budget to 60 s / 1024 MiB to absorb cold-cache and runner variance.
 
 TRACE logging is bounded by `--max-trace-events` (alias `--max-raw-events`) and routed to a dedicated debug file; at 100K events, the measured full-cap trace run was about 2.5 times the default INFO run. The current scope does not require optimization, but streaming/one-pass parsing is the main future performance opportunity.
 
@@ -158,13 +158,20 @@ runs on a nightly schedule and manual dispatch:
   builds the `bpf-observe` loader, runs the loader/object compatibility test,
   and uploads the object artifact.
 - `bounded-fuzz-smoke` installs `cargo-fuzz` on nightly and runs the standalone
-  `fuzz/` targets for 30 seconds each. The targets are `fixture_parser` and
-  `wire_decoder`.
+  `fuzz/` targets for 30 seconds each. The targets are `fixture_parser`,
+  `wire_decoder`, `baseline_json`, `policy_compare`, and `report_render`.
 
 The stable `scripts/ci.sh` gate does not depend on either job. Local bounded
-smoke on 2026-12-13 completed 29,739 fixture-parser runs and 109,831
-decoder runs with no crash. Deterministic fixed-seed parser/decoder fuzz tests
-remain part of stable CI.
+smoke on 2026-12-13 completed 29,739 fixture-parser runs and 109,831 decoder
+runs with no crash. On 2026-12-24 a longer 60-second-per-target run completed
+without crash: `fixture_parser` 512,156 runs, `wire_decoder` 3,672,095 runs,
+`baseline_json` 136,663 runs, `policy_compare` 471,736 runs, and
+`report_render` 898,475 runs. Deterministic fixed-seed parser/decoder fuzz
+tests and the new security/redaction tests remain part of stable CI.
+
+The scheduled `large-fixture-soak` job builds the release CLI and runs
+`scripts/soak-large-fixture.py` with 1,000,000 mixed events for two
+iterations, checking byte-identical reports, wall time, and peak RSS.
 
 ## Disposable VM behavior matrix
 
@@ -257,9 +264,13 @@ deny-list experimental policies passed `systemd-analyze verify`, partial/single
 window/unsupported-architecture/unsupported-syscall inputs were refused without
 emitting policy, and a controlled service under the experimental deny-list
 policy preserved file read/write while `unshare(CLONE_NEWNET)` was blocked with
-`EPERM` (`VM_SECCOMP_PROTOTYPE=PASS`). This is prototype evidence only:
-`SystemCallFilter=` remains unemitted by the production pipeline and is not
-qualified for production use.
+`EPERM` (`VM_SECCOMP_PROTOTYPE=PASS`). The same evaluation was repeated on
+2026-12-24 with prototype binary SHA-256
+`7f380411e97f351425cbe14c9618068051544047a78268ac53dcb6e91e2e9a89` on the same
+reference VM and passed all four refusal cases, both `systemd-analyze verify`
+checks, baseline controlled-service checks, and experimental deny-filter
+enforcement. This is prototype evidence only: `SystemCallFilter=` remains
+unemitted by the production pipeline and is not qualified for production use.
 
 ## Release packaging evaluation
 

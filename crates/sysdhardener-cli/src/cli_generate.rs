@@ -84,7 +84,7 @@ fn write_pages(command: &clap::Command, dir: &Path, prefix: &str) -> Result<(), 
     let page = render_page(command)
         .map_err(|message| ProcessOutcome::ProcessingFailed(Error::Io { context: message }))?;
     let path = dir.join(page_name(prefix, command));
-    std::fs::write(&path, page).map_err(|error| {
+    sysdhardener_core::write_private_atomic(&path, &page).map_err(|error| {
         ProcessOutcome::ProcessingFailed(Error::Io {
             context: format!("cannot write {}: {error}", path.display()),
         })

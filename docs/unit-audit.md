@@ -111,6 +111,27 @@ corresponding socket unit exists, `target=`/`remount=` for mount syscalls,
 and `endpoint_rotated=true`/`dns_unknown=true` when failover or resolver
 endpoints change during capture.
 
+## Input safety and redaction
+
+File inputs are opened once and validated through the same file handle:
+
+- Fixture files, policy baselines/exceptions, fleet report JSON files, and
+  candidate drop-ins reject symbolic links, non-regular files (FIFOs/devices),
+  and files larger than the configured limit.
+- Unit-file and drop-in resolution allows symbolic links because systemd unit
+  links are normal, but still rejects non-regular targets, avoids blocking on
+  FIFOs with `O_NONBLOCK`, and bounds fragment size.
+- Temporary audit verification creates its root directory with mode `0700` and
+  atomic exclusive creation; baseline and generated man-page writes use the same
+  atomic `0600` writer as report sinks, refusing symlink destinations.
+- Trace output files are opened with `0600` and `O_NOFOLLOW`.
+
+Credential-bearing directives (`Environment`, `LoadCredential*`,
+`SetCredential*`) are reported as `<redacted>`. Other directive values also
+have URL userinfo credentials redacted (for example
+`https://user:pass@host/path` becomes `https://<redacted>@host/path`) in
+policies, assessments, comparisons, and unified diffs.
+
 ## Operational diagnostics
 
 ```sh

@@ -47,23 +47,7 @@ pub struct UnitIdentity {
     pub supplementary_groups: Vec<String>,
 }
 
-const SENSITIVE_DIRECTIVES: &[&str] = &[
-    "Environment",
-    "LoadCredential",
-    "LoadCredentialEncrypted",
-    "SetCredential",
-    "SetCredentialEncrypted",
-];
-
-/// Redact a directive value for reports/logs when it may contain secrets.
-#[must_use]
-pub fn redact_directive_value(directive: &str, value: &str) -> String {
-    if SENSITIVE_DIRECTIVES.contains(&directive) {
-        "<redacted>".to_owned()
-    } else {
-        value.to_owned()
-    }
-}
+pub use crate::unit_redaction::redact_directive_value;
 
 /// A malformed unit fragment or directive line.
 #[derive(Debug, Clone, PartialEq, Eq)]

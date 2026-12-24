@@ -9,6 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+serde_json = "1.0"
 sysdhardener-core = { path = "../crates/sysdhardener-core" }
 sysdhardener-wire-format = { path = "../crates/sysdhardener-wire-format" }
 
@@ -24,5 +25,23 @@ doc = false
 [[bin]]
 name = "wire_decoder"
 path = "fuzz_targets/wire_decoder.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "baseline_json"
+path = "fuzz_targets/baseline_json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "policy_compare"
+path = "fuzz_targets/policy_compare.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "report_render"
+path = "fuzz_targets/report_render.rs"
 test = false
 doc = false

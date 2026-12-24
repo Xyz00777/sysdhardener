@@ -148,12 +148,13 @@ pub(crate) fn analyze_observed_fixture(
 /// absolute host paths leak into the discriminant) and returned
 /// to the caller as `ProcessOutcome::InvalidInput`.
 pub(crate) fn load_fixture_bytes(path: &Path) -> Result<Vec<u8>, ProcessOutcome> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(bytes),
-        Err(io_error) => Err(ProcessOutcome::InvalidInput(sysdhardener_core::Error::Io {
-            context: format!("failed to read fixture file: {io_error}"),
-        })),
-    }
+    sysdhardener_core::read_regular_file(path, sysdhardener_core::MAX_INPUT_BYTES, false).map_err(
+        |error| {
+            ProcessOutcome::InvalidInput(sysdhardener_core::Error::Io {
+                context: format!("failed to read fixture file: {error}"),
+            })
+        },
+    )
 }
 
 /// Map an analysis-phase error to the typed `ProcessOutcome`.

@@ -115,11 +115,11 @@ fn is_mask(path: &Path) -> bool {
             return true;
         }
     }
-    std::fs::metadata(path).is_ok_and(|meta| meta.len() == 0)
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == 0)
 }
 
 fn read_utf8(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path)
+    crate::safe_io::read_regular_file_to_string(path, crate::safe_io::MAX_UNIT_BYTES, true)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))
 }
 

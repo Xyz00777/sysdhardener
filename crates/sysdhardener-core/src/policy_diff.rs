@@ -9,14 +9,17 @@ fn canonical_lines(policy: &EffectivePolicy) -> Vec<String> {
         .entries()
         .iter()
         .map(|(directive, entry)| {
-            let value = entry.value.as_deref().map_or_else(String::new, |value| {
-                // Values are redacted before rendering so a diff cannot leak
-                // credentials that were hidden elsewhere in the audit report.
-                redact_directive_value(directive, value)
-            });
+            let value = entry.value.as_deref().unwrap_or("");
             format!("{directive}={value}")
         })
         .collect::<Vec<String>>()
+}
+
+fn redacted_line(line: &str) -> String {
+    line.split_once('=').map_or_else(
+        || line.to_owned(),
+        |(directive, value)| format!("{directive}={}", redact_directive_value(directive, value)),
+    )
 }
 
 fn safe_label(unit: &str) -> String {
@@ -60,23 +63,23 @@ fn diff_body(old: &[String], new: &[String]) -> Vec<String> {
         let old_line = old.get(i).map_or("", String::as_str);
         let new_line = new.get(j).map_or("", String::as_str);
         if old_line == new_line {
-            body.push(format!(" {old_line}"));
+            body.push(format!(" {}", redacted_line(old_line)));
             i += 1;
             j += 1;
         } else if cell(&table, i + 1, j) >= cell(&table, i, j + 1) {
-            body.push(format!("-{old_line}"));
+            body.push(format!("-{}", redacted_line(old_line)));
             i += 1;
         } else {
-            body.push(format!("+{new_line}"));
+            body.push(format!("+{}", redacted_line(new_line)));
             j += 1;
         }
     }
     while let Some(line) = old.get(i) {
-        body.push(format!("-{line}"));
+        body.push(format!("-{}", redacted_line(line)));
         i += 1;
     }
     while let Some(line) = new.get(j) {
-        body.push(format!("+{line}"));
+        body.push(format!("+{}", redacted_line(line)));
         j += 1;
     }
     body

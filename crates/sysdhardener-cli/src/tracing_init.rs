@@ -115,12 +115,7 @@ pub fn install_subscriber(verbosity: Verbosity, trace_file: Option<&Path>) -> Tr
                 if let Some(parent) = p.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(true)
-                    .open(&p)
-                    .ok()
+                sysdhardener_core::open_private_output(&p).ok()
             })
             .map(|f| {
                 let file_filter = EnvFilter::try_new(&file_filter_str)

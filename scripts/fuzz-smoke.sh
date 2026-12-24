@@ -17,10 +17,10 @@ command -v cargo-fuzz >/dev/null 2>&1 || {
   exit 1
 }
 
-echo "==> fixture_parser (${SECONDS_TO_RUN}s)"
-cargo fuzz run fixture_parser -- -max_total_time="${SECONDS_TO_RUN}" -rss_limit_mb=2048
+targets=(fixture_parser wire_decoder baseline_json policy_compare report_render)
+for target in "${targets[@]}"; do
+  echo "==> ${target} (${SECONDS_TO_RUN}s)"
+  cargo fuzz run "${target}" -- -max_total_time="${SECONDS_TO_RUN}" -rss_limit_mb=2048
+done
 
-echo "==> wire_decoder (${SECONDS_TO_RUN}s)"
-cargo fuzz run wire_decoder -- -max_total_time="${SECONDS_TO_RUN}" -rss_limit_mb=2048
-
-echo "OK fuzz smoke: bounded parser and decoder runs completed without crash"
+echo "OK fuzz smoke: bounded parser, decoder, policy, baseline, and report runs completed without crash"

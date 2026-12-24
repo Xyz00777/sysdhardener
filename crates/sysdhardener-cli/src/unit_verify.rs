@@ -5,8 +5,10 @@
 //! the directory. Never reloads the host manager or modifies host units.
 
 use std::collections::BTreeMap;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use sysdhardener_core::{ResolvedUnit, UnitOrigin};
@@ -54,11 +56,24 @@ pub struct TemporaryVerification {
     pub cleanup_ok: bool,
 }
 
-fn unique_temp_dir() -> PathBuf {
+fn unique_temp_dir() -> Result<PathBuf, String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_nanos());
-    std::env::temp_dir().join(format!("sysdhardener-audit-{}-{stamp}", std::process::id()))
+    for _ in 0..16 {
+        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "sysdhardener-audit-{}-{stamp}-{sequence}",
+            std::process::id()
+        ));
+        match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("cannot create temp dir: {error}")),
+        }
+    }
+    Err("cannot allocate a unique temporary directory".to_owned())
 }
 
 fn write_layout(
@@ -191,7 +206,18 @@ pub fn verify_candidate(
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
         .unwrap_or("audited.service");
-    let root = unique_temp_dir();
+    let root = match unique_temp_dir() {
+        Ok(root) => root,
+        Err(error) => {
+            return TemporaryVerification {
+                tool_available: true,
+                tool_error: None,
+                security_error: Some(error),
+                cleanup_ok: true,
+                ..TemporaryVerification::default()
+            };
+        }
+    };
     let before_root = root.join("before");
     let after_root = root.join("after");
     let result = (|| {

@@ -78,8 +78,9 @@ static RULES: &[Rule] = &[
 fn find_current(policy: &EffectivePolicy, rule: &Rule) -> Option<String> {
     for directive in rule.directives {
         if let Some(value) = policy.get(directive) {
+            let value = redact_directive_value(directive, value);
             return Some(if rule.sensitive {
-                redact_directive_value(directive, value)
+                value
             } else {
                 format!("{directive}={value}")
             });

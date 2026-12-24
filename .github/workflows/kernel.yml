@@ -35,6 +35,28 @@ jobs:
           path: crates/sysdhardener-ebpf/target/bpfel-unknown-none/release/sysdhardener-ebpf
           if-no-files-found: error
 
+  soak:
+    name: large-fixture-soak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.87.0
+
+      - name: Build release CLI
+        run: cargo build --locked --release -p sysdhardener-cli --bin sysdhardener
+
+      - name: Large-fixture deterministic soak
+        run: >-
+          python3 scripts/soak-large-fixture.py
+          --binary target/release/sysdhardener
+          --events 1000000
+          --iterations 2
+          --max-seconds 60
+          --max-rss-mb 1024
+
   fuzz:
     name: bounded-fuzz-smoke
     runs-on: ubuntu-24.04
@@ -46,7 +68,7 @@ jobs:
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked
 
-      - name: Bounded parser and decoder fuzz
+      - name: Bounded parser, decoder, policy, baseline, and report fuzz
         env:
           FUZZ_SECONDS: "30"
         run: bash scripts/fuzz-smoke.sh

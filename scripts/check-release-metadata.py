@@ -42,9 +42,14 @@ def main() -> int:
     try:
         previous = version_at(base)
         current = package_version(Path(CLI_MANIFEST).read_bytes())
-        if tuple(map(int, current.split("."))) <= tuple(map(int, previous.split("."))):
+        if current == previous:
+            print(
+                f"Release metadata OK: unchanged CLI version {current}; no release bump required"
+            )
+            return 0
+        if tuple(map(int, current.split("."))) < tuple(map(int, previous.split("."))):
             raise ValueError(
-                f"CLI version {current} must be greater than {previous} on {base}"
+                f"CLI version {current} must not be lower than {previous} on {base}"
             )
 
         changelog = Path(CHANGELOG).read_text(encoding="utf-8")

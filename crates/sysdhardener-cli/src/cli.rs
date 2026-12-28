@@ -93,7 +93,7 @@ pub enum Commands {
     Explain(crate::cli_ops::ExplainArgs),
     /// Audit an installed or explicit systemd unit and compare candidate policy.
     Audit(crate::cli_ops::AuditArgs),
-    /// Convert fixture findings to Markdown, HTML, SARIF, NixOS, or JSON.
+    /// Convert fixture findings to Markdown, HTML, SARIF, `NixOS`, or JSON.
     Report(crate::cli_ops::ReportArgs),
     /// Compare two fixture snapshots for history/upgrade changes.
     History(crate::cli_ops::HistoryArgs),
@@ -101,7 +101,7 @@ pub enum Commands {
     Fleet(crate::cli_ops::FleetArgs),
     /// Manage policy profiles, baselines, and drift checks.
     Policy(crate::cli_policy::PolicyArgs),
-    /// Generate shell completions for bash, zsh, fish, PowerShell, or Elvish.
+    /// Generate shell completions for bash, zsh, fish, `PowerShell`, or Elvish.
     Completions(crate::cli_generate::CompletionsArgs),
     /// Render man pages to stdout or write all pages to a directory.
     Man(crate::cli_generate::ManArgs),

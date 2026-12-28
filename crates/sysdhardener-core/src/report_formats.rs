@@ -1,4 +1,4 @@
-//! Alternate report formats: SARIF, Markdown, HTML, and NixOS snippets.
+//! Alternate report formats: SARIF, Markdown, HTML, and `NixOS` snippets.
 
 #![allow(
     clippy::use_debug,
@@ -231,7 +231,7 @@ fn nix_string(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-/// Render findings as a declarative NixOS `systemd.services` snippet.
+/// Render findings as a declarative `NixOS` `systemd.services` snippet.
 #[must_use]
 pub fn to_nixos(service_name: &str, findings: &[Finding]) -> String {
     let mut out = format!(

@@ -182,7 +182,7 @@ pub struct ReportArgs {
     )]
     pub format: String,
 
-    /// Service name used by the NixOS snippet.
+    /// Service name used by the `NixOS` snippet.
     #[arg(
         long = "service",
         value_name = "NAME",

@@ -17,7 +17,7 @@ pub enum CompletionShell {
     Zsh,
     /// Friendly interactive shell.
     Fish,
-    /// PowerShell.
+    /// `PowerShell`.
     Powershell,
     /// Elvish shell.
     Elvish,

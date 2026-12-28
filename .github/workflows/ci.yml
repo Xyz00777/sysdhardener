@@ -43,6 +43,11 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
+      - name: Allow ptrace attach for observer tests
+        run: |
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+          cat /proc/sys/kernel/yama/ptrace_scope
+
       # The single source of truth for the local gates is
       # scripts/ci.sh; this job runs it so local and CI cannot drift.
       - name: ci.sh (all repository gates)

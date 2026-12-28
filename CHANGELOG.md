@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.1]
+
+- Fix release qualification to tolerate harmless `readelf` warnings emitted on Ubuntu 22.04 build runners.
+
 ## [0.13.0]
 
 - Add `features`, `monitor`, `coverage` and `validate`, runtime observer diagnostics and workload-specific hardening reviews. Collect service resource samples without a separate switch.

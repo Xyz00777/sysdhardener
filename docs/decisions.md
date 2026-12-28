@@ -65,8 +65,7 @@ contract rather than by a wrapper or host integration:
   Nix inputs by `flake.lock`, and workflow actions by commit SHAs verified in
   CI; hosted runner images are intentionally not digest-pinned and this is
   documented in `docs/release-support.md`.
-- **External gates:** professor approval (P-01) remains an external sign-off,
-  not an implementation claim. Unqualified platforms and remote workflow
+- **Platform boundaries:** unqualified platforms and remote workflow
   execution remain explicitly refused/unverified as described in the release
   support and qualification matrices.
 

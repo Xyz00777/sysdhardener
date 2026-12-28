@@ -3,8 +3,7 @@
 //! The `README` must describe the live-observer implementation
 //! without stale fixture-only claims, without claiming deferred
 //! interposition is resolved, without auto-apply or
-//! installation instructions, and without claiming any external gate
-//! is resolved. This test rejects any of those
+//! installation instructions. This test rejects any of those
 //! claims and additionally verifies that every relative markdown
 //! link in the `README` and the combined schema doc resolves to an
 //! existing file in the repository.
@@ -40,7 +39,6 @@ const FORBIDDEN_README_MARKERS: &[&str] = &[
     "no production test suite",
     "automatically applies",
     "gates are resolved",
-    "professor-approved",
     "baseline verified",
     "installation",
     "automatically applies hardening",

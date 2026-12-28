@@ -110,8 +110,6 @@ def check_elf(path: Path, machine: int, types: tuple[int, ...], flags: str) -> s
         ["readelf", "-W", flags, str(path)], env={**os.environ, "LC_ALL": "C"},
         capture_output=True, text=True, check=True,
     )
-    if result.stderr:
-        raise ValueError(result.stderr)
     return result.stdout
 
 

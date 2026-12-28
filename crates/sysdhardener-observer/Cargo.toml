@@ -68,3 +68,18 @@ name = "fs_target"
 path = "src/bin/fs_target.rs"
 required-features = ["test-target"]
 
+[[bin]]
+name = "parent_child_target"
+path = "src/bin/parent_child_target.rs"
+required-features = ["test-target"]
+
+[[bin]]
+name = "restriction_target"
+path = "src/bin/restriction_target.rs"
+required-features = ["test-target"]
+
+[[bin]]
+name = "seccomp_args_target"
+path = "src/bin/seccomp_args_target.rs"
+required-features = ["test-target"]
+

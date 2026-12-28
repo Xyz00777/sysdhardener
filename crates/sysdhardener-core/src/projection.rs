@@ -36,6 +36,11 @@ use crate::fixture::AddressFamily;
 pub const CONCISE_WARNING: &str =
     "# WARNING: settings below are provisional and unverified; validate before use.";
 
+/// The single systemd service section header emitted in every concise
+/// drop-in projection. It appears exactly once, immediately after the
+/// warning line; the settings follow it.
+pub const SERVICE_HEADER: &str = "[Service]";
+
 pub use crate::detailed_entry::DetailedEntry;
 
 /// The detailed projection: a vector of [`DetailedEntry`] values,
@@ -64,11 +69,12 @@ pub struct ConciseProjection {
 }
 
 impl ConciseProjection {
-    /// Construct an empty concise projection containing only [`CONCISE_WARNING`].
+    /// Construct an empty concise projection containing the warning and
+    /// the `[Service]` section header with no settings.
     #[must_use]
     pub fn empty() -> Self {
         Self {
-            lines: vec![CONCISE_WARNING.to_owned()],
+            lines: vec![CONCISE_WARNING.to_owned(), SERVICE_HEADER.to_owned()],
         }
     }
 
@@ -78,6 +84,12 @@ impl ConciseProjection {
     #[must_use]
     pub fn lines(&self) -> &[String] {
         &self.lines
+    }
+
+    /// Whether the projection contains at least one recommended setting.
+    #[must_use]
+    pub const fn has_settings(&self) -> bool {
+        self.lines.len() > 2
     }
 }
 
@@ -101,7 +113,7 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
         recommended_families: finding.recommended_families().to_vec(),
         not_observed_families: finding.not_observed_families().to_vec(),
         recommended_capabilities: finding.recommended_capabilities().to_vec(),
-        host_supported: finding.host_supported(),
+        systemd_compatibility: finding.systemd_compatibility(),
         evidence_domain: finding.evidence_domain(),
         evidence_sufficient: finding.evidence_sufficient(),
         recommended_value: finding.recommended_value().map(ToOwned::to_owned),
@@ -120,8 +132,8 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
 ///
 /// The first line is always [`CONCISE_WARNING`]. The remaining
 /// lines are the recommended settings, one per finding, in
-/// canonical family order. A finding whose directive is not
-/// supported by the host's systemd version (when one was detected)
+/// canonical family order. A finding whose directive compatibility
+/// with the resolved target is not [`SystemdCompatibility::Supported`]
 /// is skipped, not errored.
 ///
 /// # Errors
@@ -131,9 +143,8 @@ fn project_entry(finding: &Finding) -> DetailedEntry {
 /// is `Some(index)` for an offending finding (empty recommended
 /// slice) and `None` for an empty input.
 ///
-/// Findings whose `host_supported` flag is `false` (the version gate
-/// skipped them because the host systemd is older than the
-/// directive's introduced-in version) are omitted from the settings.
+/// Findings whose compatibility is unsupported or unknown are omitted
+/// from the settings so unresolved support never authorizes output.
 pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error> {
     if findings.is_empty() {
         return Err(Error::UnlinkedConciseSetting {
@@ -141,10 +152,20 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
             finding_index: None,
         });
     }
-    let mut lines: Vec<String> = Vec::with_capacity(findings.len() + 1);
+    let mut lines: Vec<String> = Vec::with_capacity(findings.len() + 2);
     lines.push(CONCISE_WARNING.to_owned());
+    lines.push(SERVICE_HEADER.to_owned());
     for (index, finding) in findings.iter().enumerate() {
-        if !finding.host_supported() {
+        if finding.directive() == "RestrictAddressFamilies"
+            && finding.observed_families().is_empty()
+            && finding.recommended_families().is_empty()
+        {
+            return Err(Error::UnlinkedConciseSetting {
+                recommended: Vec::new(),
+                finding_index: Some(index),
+            });
+        }
+        if !finding.can_emit(findings) {
             continue;
         }
         if let Some(val) = finding.recommended_value() {
@@ -161,17 +182,6 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
             }
             let tags: Vec<&str> = caps.iter().map(|c| c.as_str()).collect();
             lines.push(format!("{}=~{}", finding.directive(), tags.join(" ")));
-            continue;
-        }
-        if finding.directive() == crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE {
-            // AmbientCapabilities=CAP_X: the capabilities to re-grant.
-            // An empty set means "nothing to grant" — skipped.
-            let caps: &[crate::capability::LinuxCapability] = finding.recommended_capabilities();
-            if caps.is_empty() {
-                continue;
-            }
-            let tags: Vec<&str> = caps.iter().map(|c| c.as_str()).collect();
-            lines.push(format!("{}={}", finding.directive(), tags.join(" ")));
             continue;
         }
         let families: &[AddressFamily] = finding.recommended_families();

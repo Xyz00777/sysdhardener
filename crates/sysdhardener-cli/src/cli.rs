@@ -5,9 +5,9 @@
 //! and optional eBPF cgroup tracing (`bpf-observe`),
 //! plus the inherited `--help`/`--version` flags. The
 //! `analyze-fixture` surface provides:
-//! - positional `<FIXTURE>` (path to a v1 fixture envelope);
+//! - positional `<FIXTURE>` (path to a v1 or v2 fixture envelope);
 //! - required `--output-dir <DIR>`;
-//! - opt-in `--json <PATH>` to write the report envelope v1;
+//! - opt-in `--json <PATH>` to write the report envelope v2;
 //! - `--no-detailed` / `--no-concise` to drop a default file sink;
 //! - `--max-trace-events <N>` (alias `--max-raw-events`) to cap the bounded raw-event TRACE
 //!   emission (0 disables);
@@ -61,11 +61,11 @@ pub struct Cli {
 /// Commands shipped in this deliverable.
 #[derive(Debug, clap::Subcommand)]
 pub enum Commands {
-    /// Analyze a v1 fixture envelope and write the recommendation
+    /// Analyze a fixture envelope (v1 or v2) and write the recommendation
     /// artifacts to `--output-dir` (and optionally `--json`).
     AnalyzeFixture(AnalyzeFixtureArgs),
     /// Observe a real process: spawn the given command under the
-    /// ptrace observer, capture its address-family syscalls, run them
+    /// ptrace observer, capture process-tree syscall evidence, run it
     /// through the analysis engine, and write the recommendation
     /// artifacts. This is the live-observer mode of the product.
     Observe(ObserveArgs),
@@ -74,22 +74,87 @@ pub enum Commands {
     /// tool and keeps its systemd-managed identity. Requires the
     /// ptrace permission (same-UID or root).
     Attach(AttachArgs),
-    /// Attach the eBPF observer to a target cgroup and capture
-    /// socket-family evidence (feature-gated: `--features bpf-observe`).
+    /// Observe a cgroup through eBPF; requires kernel support and permissions.
     #[cfg(feature = "bpf-observe")]
     BpfObserve(crate::bpf_observe::BpfObserveArgs),
+    /// Merge multiple v2 capture fixtures into one replayable window.
+    MergeFixtures(MergeFixturesArgs),
+    /// Check kernel, permissions, backend, tools, and compatibility readiness.
+    Doctor(crate::cli_ops::DoctorArgs),
+    /// List compiled commands and hardening capabilities.
+    Features(crate::discovery::FeaturesArgs),
+    /// Show which parts of a service's lifecycle the capture covers.
+    Coverage(crate::discovery::CoverageArgs),
+    /// Sample a system service, including restarts, children and resources.
+    Monitor(crate::monitor::MonitorArgs),
+    /// Compare a proposed service policy with captured workloads offline.
+    Validate(crate::validate::ValidateArgs),
+    /// Explain findings, uncertainty, and suppression reasons for a fixture.
+    Explain(crate::cli_ops::ExplainArgs),
+    /// Audit an installed or explicit systemd unit and compare candidate policy.
+    Audit(crate::cli_ops::AuditArgs),
+    /// Convert fixture findings to Markdown, HTML, SARIF, `NixOS`, or JSON.
+    Report(crate::cli_ops::ReportArgs),
+    /// Compare two fixture snapshots for history/upgrade changes.
+    History(crate::cli_ops::HistoryArgs),
+    /// Aggregate report JSON files into a fleet inventory.
+    Fleet(crate::cli_ops::FleetArgs),
+    /// Manage policy profiles, baselines, and drift checks.
+    Policy(crate::cli_policy::PolicyArgs),
+    /// Generate shell completions for bash, zsh, fish, `PowerShell`, or Elvish.
+    Completions(crate::cli_generate::CompletionsArgs),
+    /// Render man pages to stdout or write all pages to a directory.
+    Man(crate::cli_generate::ManArgs),
 }
-pub use crate::cli_observe::{AttachArgs, ObserveArgs};
+pub use crate::cli_attach::AttachArgs;
+pub use crate::cli_observe::ObserveArgs;
+
+/// The argument set for `sysdhardener merge-fixtures`.
+#[derive(Debug, clap::Args)]
+pub struct MergeFixturesArgs {
+    /// Capture fixtures to merge, in window order.
+    #[arg(
+        value_name = "FIXTURE",
+        required = true,
+        num_args = 1..,
+        help = "V2 capture fixtures to merge, in window order."
+    )]
+    pub fixtures: Vec<PathBuf>,
+
+    /// Destination for the merged v2 fixture.
+    #[arg(
+        long = "output",
+        value_name = "PATH",
+        required = true,
+        help = "Write the merged v2 fixture to this path."
+    )]
+    pub output: PathBuf,
+
+    /// Optional fixture identifier override.
+    #[arg(
+        long = "fixture-id",
+        value_name = "ID",
+        help = "Override the deterministic merged fixture identifier."
+    )]
+    pub fixture_id: Option<String>,
+}
 
 /// The argument set for `sysdhardener analyze-fixture`. Clap
 /// enforces the shape at the boundary. The parser
 /// is a pure DTO: validation that is not a clap parse error
 /// (e.g. "no selected file sink") lives in [`Self::validate`].
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "clap flag fields map directly to mutually independent CLI switches"
+)]
 #[derive(Debug, clap::Args)]
 pub struct AnalyzeFixtureArgs {
-    /// Path to the v1 fixture envelope. Read from disk; rejected
+    /// Path to the fixture envelope (v1 or v2). Read from disk; rejected
     /// with exit code 3 when missing or malformed.
-    #[arg(value_name = "FIXTURE", help = "Path to a v1 fixture envelope (JSON).")]
+    #[arg(
+        value_name = "FIXTURE",
+        help = "Path to a fixture envelope (JSON, schema v1 or v2)."
+    )]
     pub fixture: PathBuf,
 
     /// Output directory for the default file sinks
@@ -102,14 +167,30 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub output_dir: PathBuf,
 
-    /// Optional report envelope v1 JSON output. When unset, the
+    /// Optional report envelope v2 JSON output. When unset, the
     /// JSON sink is not selected.
     #[arg(
         long = "json",
         value_name = "PATH",
-        help = "Optional path for the report envelope v1 JSON sink."
+        help = "Optional path for the report envelope v2 JSON sink."
     )]
     pub json: Option<PathBuf>,
+
+    /// Emit the actionable systemd drop-in `hardening.conf`. Report-only
+    /// is the default; incomplete evidence still refuses the file.
+    #[arg(
+        long = "emit-config",
+        help = "Write actionable hardening.conf (report-only is the default).",
+        default_value_t = false
+    )]
+    pub emit_config: bool,
+
+    /// Return exit code 6 when evidence is insufficient for actionable analysis.
+    #[arg(
+        long = "require-actionable",
+        help = "Fail with exit code 6 when evidence is inconclusive or insufficient."
+    )]
+    pub require_actionable: bool,
 
     /// Drop the default detailed (`<DIR>/findings.txt`) sink.
     #[arg(
@@ -119,13 +200,25 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub no_detailed: bool,
 
-    /// Drop the default concise (`<DIR>/hardening.conf`) sink.
+    /// Suppress the concise sink even when `--emit-config` is set.
     #[arg(
         long = "no-concise",
         help = "Do not write the concise hardening.conf file.",
         default_value_t = false
     )]
     pub no_concise: bool,
+
+    /// Explicit target systemd major version for compatibility gating.
+    #[arg(
+        long = "target-systemd-version",
+        value_name = "MAJOR",
+        help = "Explicit target systemd major version used for compatibility gating."
+    )]
+    pub target_systemd_version: Option<u32>,
+
+    /// Explicit overrides for automatic seccomp assessment.
+    #[command(flatten)]
+    pub seccomp: crate::cli_seccomp::SeccompFlags,
 
     /// Cap on raw event TRACE lines (0 disables).
     #[arg(
@@ -160,6 +253,14 @@ pub struct AnalyzeFixtureArgs {
     pub verbose: Vec<String>,
 }
 
+pub(crate) fn validate_target_systemd_version(version: Option<u32>) -> Result<(), String> {
+    if version == Some(0) {
+        Err("--target-systemd-version must be greater than zero".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
 impl AnalyzeFixtureArgs {
     /// Return the resolved trace file path.
     #[must_use]
@@ -176,12 +277,16 @@ impl AnalyzeFixtureArgs {
     /// errors assigned to exit code 2, owned by the binary
     /// boundary.
     pub(crate) fn validate(&self) -> Result<(), String> {
+        validate_target_systemd_version(self.target_systemd_version)?;
         validate_sink_selection(
             self.no_detailed,
             self.no_concise,
+            self.emit_config,
             self.json.as_deref(),
+            None,
             &self.output_dir,
-        )
+        )?;
+        self.seccomp.validate()
     }
 
     /// Resolve the verbosity dial into a typed

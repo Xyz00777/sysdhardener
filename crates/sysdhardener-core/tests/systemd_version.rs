@@ -7,7 +7,9 @@
     reason = "tests use direct assertions on the public version-gate contract"
 )]
 
-use sysdhardener_core::{SystemdVersion, directive_introduced_in, directive_supported};
+use sysdhardener_core::{
+    SystemdCompatibility, SystemdVersion, directive_introduced_in, directive_supported,
+};
 
 #[test]
 fn parses_canonical_systemd_version_line() {
@@ -100,19 +102,47 @@ fn gate_rejects_host_below_introduced_version() {
 
 #[test]
 fn gate_without_host_is_conservative() {
-    // No systemd detected: keep every directive (provisional label).
-    assert!(directive_supported(None, 235));
-    assert!(directive_supported(None, 999));
+    assert!(!directive_supported(None, 235));
+    assert!(!directive_supported(None, 999));
 }
 
 #[test]
-fn known_directives_have_introduced_versions() {
+fn known_directives_have_introduced_versions_part_one() {
     assert_eq!(directive_introduced_in("CapabilityBoundingSet"), Some(1));
     assert_eq!(directive_introduced_in("AmbientCapabilities"), Some(229));
     assert_eq!(
         directive_introduced_in("RestrictAddressFamilies"),
         Some(211)
     );
+    assert_eq!(directive_introduced_in("ProtectKernelModules"), Some(232));
+    assert_eq!(directive_introduced_in("ProtectKernelLogs"), Some(244));
+    assert_eq!(directive_introduced_in("ProtectClock"), Some(245));
+    assert_eq!(directive_introduced_in("ProtectHostname"), Some(242));
+    assert_eq!(directive_introduced_in("PrivateTmp"), Some(1));
+    assert_eq!(directive_introduced_in("PrivateDevices"), Some(209));
+    assert_eq!(directive_introduced_in("ProtectKernelTunables"), Some(232));
+    assert_eq!(directive_introduced_in("ProtectProc"), Some(247));
+    assert_eq!(directive_introduced_in("ProcSubset"), Some(247));
+    assert_eq!(directive_introduced_in("ReadOnlyPaths"), Some(231));
+    assert_eq!(directive_introduced_in("UMask"), Some(231));
+    assert_eq!(directive_introduced_in("DeviceAllow"), Some(208));
+    assert_eq!(directive_introduced_in("DevicePolicy"), Some(208));
+    assert_eq!(directive_introduced_in("RestrictNamespaces"), Some(233));
+    assert_eq!(directive_introduced_in("RestrictRealtime"), Some(231));
+    assert_eq!(directive_introduced_in("RestrictSUIDSGID"), Some(242));
+    assert_eq!(directive_introduced_in("LockPersonality"), Some(235));
+    assert_eq!(directive_introduced_in("MemoryDenyWriteExecute"), Some(231));
+    assert_eq!(directive_introduced_in("PrivateIPC"), Some(248));
+    assert_eq!(directive_introduced_in("RemoveIPC"), Some(232));
+    assert_eq!(directive_introduced_in("PrivateUsers"), Some(232));
+}
+
+#[test]
+fn known_directives_have_introduced_versions_part_two() {
+    assert_eq!(directive_introduced_in("IPAddressAllow"), Some(235));
+    assert_eq!(directive_introduced_in("IPAddressDeny"), Some(235));
+    assert_eq!(directive_introduced_in("PrivateNetwork"), Some(1));
+    assert_eq!(directive_introduced_in("RestrictFileSystems"), Some(250));
     assert_eq!(directive_introduced_in("UnknownDirective"), None);
 }
 
@@ -129,16 +159,20 @@ fn restrict_address_families_is_unsupported_before_211_and_supported_at_211() {
 
 #[test]
 fn fixture_analysis_gates_findings_by_host_version() {
-    // The fixture path runs the same engine as the live observer; the
-    // host version gates each finding's host_supported flag. A v200
-    // host must flag every v235+ directive as unsupported; a v255
-    // host must support them all.
+    // The fixture path runs the same engine as the live observer. A v200
+    // host must flag every v235+ directive as unsupported; a v255 host
+    // must support them all; an unresolved host must stay unknown.
     use sysdhardener_core::{
         Capability, Fixture, RestrictAddressFamilies, parse_fixture_v1, run_analysis_from_fixture,
     };
 
     let bytes = std::fs::read("tests/fixtures/happy.json").expect("fixture readable");
     let fixture: Fixture = parse_fixture_v1(&bytes).expect("fixture parses");
+    let bytes_without_host = String::from_utf8(bytes)
+        .expect("fixture is UTF-8")
+        .replace("    \"capture_systemd_version\": 262,\n", "");
+    let unresolved: Fixture =
+        parse_fixture_v1(bytes_without_host.as_bytes()).expect("unresolved fixture parses");
     let compat = RestrictAddressFamilies::record();
 
     let old_host = run_analysis_from_fixture(
@@ -151,8 +185,9 @@ fn fixture_analysis_gates_findings_by_host_version() {
     )
     .expect("analysis with old host");
     for finding in &old_host.findings {
-        assert!(
-            !finding.host_supported(),
+        assert_eq!(
+            finding.systemd_compatibility(),
+            SystemdCompatibility::Unsupported,
             "v200 host must flag {} as unsupported",
             finding.directive()
         );
@@ -168,20 +203,28 @@ fn fixture_analysis_gates_findings_by_host_version() {
     )
     .expect("analysis with new host");
     for finding in &new_host.findings {
-        assert!(
-            finding.host_supported(),
+        assert_eq!(
+            finding.systemd_compatibility(),
+            SystemdCompatibility::Supported,
             "v255 host must support {}",
             finding.directive()
         );
     }
 
-    let no_host =
-        run_analysis_from_fixture(&fixture, Capability::ExpectedRoot, &compat, 10, None, &[])
-            .expect("analysis without host");
+    let no_host = run_analysis_from_fixture(
+        &unresolved,
+        Capability::ExpectedRoot,
+        &compat,
+        10,
+        None,
+        &[],
+    )
+    .expect("analysis without host");
     for finding in &no_host.findings {
-        assert!(
-            finding.host_supported(),
-            "no host must be conservative (support {})",
+        assert_eq!(
+            finding.systemd_compatibility(),
+            SystemdCompatibility::Unknown,
+            "no host must remain unknown for {}",
             finding.directive()
         );
     }

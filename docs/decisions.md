@@ -43,12 +43,38 @@ The cgroup sockaddr hook runs before the operation returns, so eBPF events do no
 
 Validation is deterministic-first: typed unit/mapping tests, scenario fixtures, golden output, live ptrace tests, and eBPF loader tests. CI runs formatting, Clippy, all-feature tests, source-size checks, dependency checks, and repository consistency checks.
 
+## Resolution of deferred runtime questions
+
+The originally deferred runtime choices are now fixed by the implemented CLI
+contract rather than by a wrapper or host integration:
+
+- **Process identity and privilege dropping (Q6):** the observer never changes
+  the target's credentials. `observe` can start a child with an explicitly
+  requested identity (`--target-uid`, `--target-gid`, `--target-groups`), which
+  requires root; `attach` and `bpf-observe` never modify the target, and
+  non-root visibility is degraded and reported.
+- **Target lifecycle ownership (Q7):** `observe` owns the child it spawns and
+  forwards termination signals; `attach` and `bpf-observe` are non-owning
+  side-channel observers that leave the target running; `monitor` is strictly
+  read-only and never signals or restarts the unit.
+- **Interposition selection (Q8):** no `ExecStart=` wrapper is installed or
+  selected. Observation is always the independent on-demand CLI model:
+  transient/spawn `observe`, side-channel `attach`, cgroup `bpf-observe`, or
+  read-only snapshots from `monitor`.
+- **Package pinning (B-07):** Rust dependencies are pinned by `Cargo.lock`,
+  Nix inputs by `flake.lock`, and workflow actions by commit SHAs verified in
+  CI; hosted runner images are intentionally not digest-pinned and this is
+  documented in `docs/release-support.md`.
+- **Platform boundaries:** unqualified platforms and remote workflow
+  execution remain explicitly refused/unverified as described in the release
+  support and qualification matrices.
+
 ## Status of implementation and boundaries
  
 The CLI implementation resolves:
 - Reference baseline: verified on Ubuntu 26.04, kernel 7.0.0-15, systemd 259.5, and Redis 8.0.5.
 - Runtime observation: `observe` and `attach`/eBPF implementations have code/test evidence; fixture and CLI tests do not by themselves establish disposable-VM runtime enforcement.
-- Dynamic compatibility: the host's systemd version is probed at runtime to gate directives.
+- Dynamic compatibility: resolves an explicit target override, fixture target metadata, captured systemd metadata, or a runtime host probe; only supported compatibility authorizes directives.
 - Filesystem recommendation generation: implemented with ptrace fallback (path string capture via procfs / `process_vm_readv`) and eBPF wire event bridge. It derives candidate `ProtectSystem=`, `ProtectHome=`, `ProtectControlGroups=`, and prefix-clustered `ReadWritePaths=` settings. One fresh transient-unit run confirmed the recorded home-read-only and `/root/data` exception behavior; other generated directives, versions, and workloads remain unverified.
 - Evidence aggregation: in-memory recommendation-local aggregates per CLI run.
 - Operational model: strictly on-demand CLI profiling; permanent background daemonization is explicitly out of scope.

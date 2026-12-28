@@ -1,3 +1,7 @@
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "loader internals shared by sibling modules"
+)]
 //! Bridge from the eBPF ring-buffer wire events to the typed
 //! `ObservedEvent` the analysis engine consumes.
 //!
@@ -49,7 +53,7 @@ const fn op_tag(op: SockOp) -> &'static str {
 /// cgroup sockaddr hook fires pre-operation and cannot observe
 /// success/failure. The event carries the producing pid and a stable
 /// event ID derived from the operation and the kernel timestamp.
-fn sock_event_to_observed_indexed(
+pub(super) fn sock_event_to_observed_indexed(
     event: &SockEvent,
     index: usize,
     cgroup: Option<&str>,

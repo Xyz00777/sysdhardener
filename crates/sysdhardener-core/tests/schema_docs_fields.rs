@@ -21,6 +21,8 @@ use std::collections::BTreeSet;
 const FIXTURE_WIRE_SRC: &str = include_str!("../src/fixture_wire.rs");
 const REPORT_SRC: &str = include_str!("../src/report.rs");
 const FINDING_SRC: &str = include_str!("../src/finding.rs");
+const EVIDENCE_SRC: &str = include_str!("../src/evidence.rs");
+const IDENTITY_SRC: &str = include_str!("../src/identity.rs");
 const RECOMMENDATION_SRC: &str = include_str!("../src/recommendation.rs");
 const SCHEMAS_DOC: &str = include_str!("../../../docs/schemas.md");
 
@@ -141,7 +143,7 @@ fn wire_field_tables(md: &str) -> BTreeSet<&str> {
 
 #[test]
 fn fixture_doc_field_tables_match_wire_structs() {
-    let fixture_doc = schema_section("## Fixture envelope v1", "## Report envelope v1");
+    let fixture_doc = schema_section("## Fixture envelopes (v1 and v2)", "## Report envelope v2");
     let doc: BTreeSet<&str> = wire_field_tables(fixture_doc);
     let wire: BTreeSet<&str> = [
         struct_fields(FIXTURE_WIRE_SRC, "FixtureWireV1"),
@@ -158,13 +160,15 @@ fn fixture_doc_field_tables_match_wire_structs() {
 
 #[test]
 fn report_doc_field_tables_match_wire_structs() {
-    let report_doc = schema_section("## Report envelope v1", "## Concise projection");
+    let report_doc = schema_section("## Report envelope v2", "## Concise projection");
     let doc: BTreeSet<&str> = wire_field_tables(report_doc);
     let wire: BTreeSet<&str> = [
-        struct_fields(REPORT_SRC, "ReportWireV1"),
+        struct_fields(REPORT_SRC, "ReportWireV2"),
         struct_fields(FINDING_SRC, "Finding"),
         struct_fields(RECOMMENDATION_SRC, "EventLoss"),
         struct_fields(RECOMMENDATION_SRC, "CompatibilityRisk"),
+        struct_fields(EVIDENCE_SRC, "EvidenceDomainStatus"),
+        struct_fields(IDENTITY_SRC, "ProcessIdentity"),
     ]
     .into_iter()
     .flatten()
@@ -188,6 +192,20 @@ fn wire_parser_honors_serde_rename_for_schema_version() {
             "coverage",
             "seen_events",
             "dropped_events",
+            "truncated",
+            "capture_architecture",
+            "manager_bpf_framework",
+            "bpf_collection",
+            "capture_kernel_version",
+            "capture_systemd_version",
+            "target_systemd_version",
+            "executable",
+            "executable_version",
+            "scenario",
+            "duration_ms",
+            "windows",
+            "merged_from",
+            "known_gaps",
             "events",
         ],
         "the raw_schema_version field must surface as its wire name schema_version"
@@ -202,6 +220,10 @@ fn wire_parser_honors_serde_rename_for_schema_version() {
             "address_family",
             "outcome",
             "args",
+            "pid",
+            "cgroup",
+            "syscall",
+            "args_unknown",
         ]
     );
 }
@@ -214,15 +236,28 @@ fn parsed_source_fields_are_sane() {
         18,
         "Finding must carry the 18 documented fields: {finding:?}"
     );
-    let report = struct_fields(REPORT_SRC, "ReportWireV1");
+    let report = struct_fields(REPORT_SRC, "ReportWireV2");
     assert_eq!(
         report,
         vec![
             "schema_version".to_owned(),
+            "execution_context".to_owned(),
+            "evidence_sufficient".to_owned(),
+            "target_status".to_owned(),
+            "event_loss".to_owned(),
+            "coverage".to_owned(),
             "findings".to_owned(),
-            "host_systemd_version".to_owned(),
+            "bpf_collection".to_owned(),
+            "capture_kernel_version".to_owned(),
+            "capture_systemd_version".to_owned(),
+            "target_systemd_version".to_owned(),
+            "privilege_transitions".to_owned(),
             "known_gaps".to_owned(),
-            "observed_cgroups".to_owned()
+            "observed_cgroups".to_owned(),
+            "target_identity".to_owned(),
+            "expected_identity".to_owned(),
+            "identity_mismatch".to_owned(),
+            "identity_warning".to_owned()
         ]
     );
 }

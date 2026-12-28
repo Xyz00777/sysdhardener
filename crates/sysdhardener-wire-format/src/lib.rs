@@ -17,6 +17,9 @@
 #![deny(rust_2018_idioms)]
 #![warn(missing_docs)]
 
+/// Exact-scope activity records shared by both halves of the observer.
+pub mod activity;
+
 /// The socket operation that triggered a cgroup sockaddr hook.
 ///
 /// The numeric tags are the wire values written into the ring buffer;

@@ -28,52 +28,70 @@
 )]
 
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 use sysdhardener_core::AnalysisInput;
-use sysdhardener_core::CapabilityProbe;
 use sysdhardener_core::CompatibilityRecord;
 use sysdhardener_core::EvidenceContext;
 use sysdhardener_core::Fixture;
 use sysdhardener_core::OutputSink;
 use sysdhardener_core::OutputSummary;
-use sysdhardener_core::ProcStatusCapabilityProbe;
 use sysdhardener_core::ProcessOutcome;
 use sysdhardener_core::RestrictAddressFamilies;
 use sysdhardener_core::SystemdVersion;
 use sysdhardener_core::attempt_all_sinks;
 use sysdhardener_core::exit_code_to_u8;
-use sysdhardener_core::run_analysis_from_fixture_with_context;
+use sysdhardener_core::run_analysis_from_fixture_with_context_and_seccomp;
+use sysdhardener_core::run_analysis_with_seccomp;
 use sysdhardener_core::usage_exit_code;
-use sysdhardener_observer::observe_pid_with_duration;
 
 use crate::cli::AnalyzeFixtureArgs;
-use crate::cli::AttachArgs;
-use crate::cli::ObserveArgs;
 use crate::outcome_map::render_outcome;
 use crate::sinks_select::SinkSelection;
-use crate::sinks_select::build_sinks;
 
 /// Run one `analyze-fixture` invocation and return the typed
 /// `ProcessOutcome`. The function performs no process-exit and
 /// no `tracing-subscriber` installation; the caller (`main.rs`)
 /// owns the boundary.
 pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
+    if let Err(error) = crate::finalize::prepare_output_run(&args.output_dir) {
+        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::OutputDirUnavailable {
+            context: format!("cannot establish output-run ownership: {error}"),
+        });
+    }
     let fixture_bytes = match load_fixture_bytes(&args.fixture) {
         Ok(bytes) => bytes,
-        Err(outcome) => return outcome,
+        Err(outcome) => {
+            crate::finalize::abandon_output_run(&args.output_dir);
+            return outcome;
+        }
     };
 
-    let visibility = ProcStatusCapabilityProbe.visibility();
+    // Fixture evidence records capture visibility. The replay process's
+    // current UID does not change what the fixture captured.
+    let visibility = sysdhardener_core::Capability::ExpectedRoot;
     let compatibility = RestrictAddressFamilies::record();
     let analysis_input = AnalysisInput {
         fixture_bytes: &fixture_bytes,
         visibility,
         compatibility: &compatibility,
+        target_systemd_version: args.target_systemd_version,
         raw_event_log_limit: args.max_trace_events,
     };
-
-    let summary = match sysdhardener_core::run_analysis(&analysis_input) {
+    let seccomp_selection = match args.seccomp.selection() {
+        Ok(selection) => selection,
+        Err(message) => {
+            crate::finalize::abandon_output_run(&args.output_dir);
+            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
+                context: format!("invalid seccomp flags: {message}"),
+            });
+        }
+    };
+    let target_major = args.target_systemd_version.unwrap_or(0);
+    let seccomp_options = seccomp_selection
+        .as_ref()
+        .map(|selection| selection.options(target_major));
+    let summary = match run_analysis_with_seccomp(&analysis_input, seccomp_options.as_ref()) {
         Ok(summary) => summary,
         Err(error) => {
             // The first failing phase carries the typed
@@ -84,124 +102,12 @@ pub fn run_analyze_fixture(args: &AnalyzeFixtureArgs) -> ProcessOutcome {
             // `run_analysis` already logged the phase at ERROR
             // and returned the typed error; the binary maps
             // the error to exit 3 or 4.
+            crate::finalize::abandon_output_run(&args.output_dir);
             return classify_analysis_error(error);
         }
     };
 
-    finalize_summary(&summary, &SinkSelection::from_analyze(args))
-}
-
-/// Run one `observe` invocation: spawn the given command under the
-/// ptrace observer, capture its address-family syscalls, run them
-/// through the analysis engine, and write the selected sinks.
-pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
-    // clap enforces `required = true, num_args = 1..`, so the first
-    // element always exists; the guard keeps the lint clean.
-    let Some((program, rest)) = args.command.split_first() else {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-            context: "observe requires a COMMAND argument".to_owned(),
-        });
-    };
-    let mut command = Command::new(program);
-    command.args(rest);
-
-    let observation = match sysdhardener_observer::observe_command_with_status(&mut command) {
-        Ok(observation) => observation,
-        Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("observer failed: {error}"),
-            });
-        }
-    };
-    crate::target_status::report(observation.target_status());
-    let events = observation.into_events();
-    tracing::info!(
-        target: "sysdhardener.cli",
-        captured_events = events.len(),
-        "live observation complete"
-    );
-
-    let fixture = sysdhardener_core::Fixture::from_events(events);
-    let visibility = ProcStatusCapabilityProbe.visibility();
-    let compatibility = RestrictAddressFamilies::record();
-    // Resolve the host systemd version first so the analysis can gate
-    // each finding's host_supported flag.
-    // Probe is best-effort; `None` keeps every directive (conservative).
-    let host_version = sysdhardener_core::probe_host_systemd_version();
-    if let Some(host) = host_version {
-        tracing::info!(
-            target: "sysdhardener.cli",
-            host_systemd = host.major,
-            "host systemd version resolved; gating directives"
-        );
-    }
-    let summary = match analyze_observed_fixture(
-        &fixture,
-        visibility,
-        &compatibility,
-        args.max_trace_events,
-        host_version,
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
-        EvidenceContext::live_observed(),
-    ) {
-        Ok(summary) => summary,
-        Err(error) => return classify_analysis_error(error),
-    };
-
-    finalize_summary(&summary, &SinkSelection::from_observe(args))
-}
-
-/// Run one `attach` invocation: attach to an already-running process,
-/// capture its whole tree's syscalls, run them through the engine,
-/// and write the selected sinks. This is the independent-observer
-/// interposition — the target is not spawned by this tool.
-pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
-    let Ok(pid) = i32::try_from(args.pid) else {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-            context: "pid does not fit in pid_t".to_owned(),
-        });
-    };
-
-    let events = match observe_pid_with_duration(pid, args.duration_ms) {
-        Ok(events) => events,
-        Err(error) => {
-            return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::Io {
-                context: format!("attach failed: {error}"),
-            });
-        }
-    };
-    tracing::info!(
-        target: "sysdhardener.cli",
-        attached_pid = pid,
-        captured_events = events.len(),
-        "independent observation complete"
-    );
-
-    let fixture = sysdhardener_core::Fixture::from_events(events);
-    let visibility = ProcStatusCapabilityProbe.visibility();
-    let compatibility = RestrictAddressFamilies::record();
-    let host_version = sysdhardener_core::probe_host_systemd_version();
-    if let Some(host) = host_version {
-        tracing::info!(
-            target: "sysdhardener.cli",
-            host_systemd = host.major,
-            "host systemd version resolved; gating directives"
-        );
-    }
-    let summary = match analyze_observed_fixture(
-        &fixture,
-        visibility,
-        &compatibility,
-        args.max_trace_events,
-        host_version,
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
-        EvidenceContext::attach_observed(),
-    ) {
-        Ok(summary) => summary,
-        Err(error) => return classify_analysis_error(error),
-    };
-
-    finalize_summary(&summary, &SinkSelection::from_attach(args))
+    crate::finalize::finalize_summary(&summary, &SinkSelection::from_analyze(args), None, None)
 }
 
 /// Run the shared analysis and compatibility-warning path for live evidence.
@@ -216,61 +122,39 @@ pub(crate) fn analyze_observed_fixture(
     visibility: sysdhardener_core::Capability,
     compatibility: &CompatibilityRecord,
     raw_event_log_limit: usize,
-    host_version: Option<SystemdVersion>,
+    target_version: Option<SystemdVersion>,
     known_gaps: &[&'static str],
     context: EvidenceContext,
+    seccomp: Option<&sysdhardener_core::SeccompOptions<'_>>,
 ) -> Result<OutputSummary, sysdhardener_core::Error> {
-    let summary = run_analysis_from_fixture_with_context(
+    let summary = run_analysis_from_fixture_with_context_and_seccomp(
         fixture,
         visibility,
         compatibility,
         raw_event_log_limit,
-        host_version,
+        target_version,
         known_gaps,
         context,
+        seccomp,
     )?;
 
-    for finding in &summary.findings {
-        if !finding.host_supported() {
-            tracing::warn!(
-                target: "sysdhardener.cli",
-                directive = finding.directive(),
-                host_systemd = host_version.map_or(0, |v| v.major),
-                "directive skipped: host systemd is older than the directive's introduced-in version"
-            );
-        }
-    }
+    crate::compat_warn::warn_incompatible_findings(&summary.findings, target_version);
 
     Ok(summary)
-}
-
-/// Create the selected output directory, build every sink from one summary,
-/// and drive each sink exactly once.
-pub(crate) fn finalize_summary(
-    summary: &OutputSummary,
-    selection: &SinkSelection<'_>,
-) -> ProcessOutcome {
-    if let Err(error) = std::fs::create_dir_all(selection.output_dir) {
-        return ProcessOutcome::ProcessingFailed(sysdhardener_core::Error::OutputDirUnavailable {
-            context: format!("{error}"),
-        });
-    }
-
-    let sinks = build_sinks(selection, summary);
-    attempt_sinks(&sinks)
 }
 
 /// Read the fixture bytes from disk. The typed `Error::Io` is
 /// constructed with a stable, redacted context string (no
 /// absolute host paths leak into the discriminant) and returned
 /// to the caller as `ProcessOutcome::InvalidInput`.
-fn load_fixture_bytes(path: &Path) -> Result<Vec<u8>, ProcessOutcome> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(bytes),
-        Err(io_error) => Err(ProcessOutcome::InvalidInput(sysdhardener_core::Error::Io {
-            context: format!("failed to read fixture file: {io_error}"),
-        })),
-    }
+pub(crate) fn load_fixture_bytes(path: &Path) -> Result<Vec<u8>, ProcessOutcome> {
+    sysdhardener_core::read_regular_file(path, sysdhardener_core::MAX_INPUT_BYTES, false).map_err(
+        |error| {
+            ProcessOutcome::InvalidInput(sysdhardener_core::Error::Io {
+                context: format!("failed to read fixture file: {error}"),
+            })
+        },
+    )
 }
 
 /// Map an analysis-phase error to the typed `ProcessOutcome`.
@@ -299,9 +183,13 @@ pub(crate) const fn classify_analysis_error(error: sysdhardener_core::Error) -> 
         | E::EventLossInconsistent { .. }
         | E::EventIdDuplicate { .. }
         | E::EventIdEmpty { .. }
+        | E::SyscallMetadataMalformed { .. }
         | E::Io { .. }
         | E::JsonSyntax { .. }
-        | E::JsonShape(_) => ProcessOutcome::InvalidInput(error),
+        | E::JsonShape(_)
+        | E::MergeEmpty
+        | E::MergeSchemaIncompatible { .. }
+        | E::MergeUnrelatedProvenance { .. } => ProcessOutcome::InvalidInput(error),
         E::ReportSerialize(_)
         | E::ReportFieldMissing { .. }
         | E::OutputDirUnavailable { .. }

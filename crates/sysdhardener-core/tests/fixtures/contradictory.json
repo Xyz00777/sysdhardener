@@ -6,6 +6,7 @@
     "coverage": "degraded",
     "seen_events": 2,
     "dropped_events": 0,
+    "capture_systemd_version": 262,
     "events": [
         {
             "source_id": "SRC-01",

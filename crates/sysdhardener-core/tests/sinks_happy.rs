@@ -9,7 +9,7 @@
 //! - `ConciseFileSink` produces a concise view that begins with
 //!   exactly one `CONCISE_WARNING` line followed only by setting
 //!   lines, parseable by a consumer;
-//! - `JsonFileSink` produces a report envelope v1 whose wire bytes
+//! - `JsonFileSink` produces a report envelope v2 whose wire bytes
 //!   round-trip through `serde_json` preserving the full typed
 //!   provenance/uncertainty surface;
 //! - sinks are independent: each is constructed, named, and written
@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sysdhardener_core::{
     CONCISE_WARNING, Capability, ConciseFileSink, DetailedFileSink, Finding, JsonFileSink,
-    OutputSink, Report, RestrictAddressFamilies, aggregate_address_family_evidence,
+    OutputSink, Report, RestrictAddressFamilies, SERVICE_HEADER, aggregate_address_family_evidence,
     parse_fixture_v1, recommend_restrict_address_families,
 };
 
@@ -134,7 +134,8 @@ fn concise_file_sink_writes_warning_then_only_settings() {
         Some(CONCISE_WARNING),
         "line 0 must equal CONCISE_WARNING exactly: {lines:?}"
     );
-    let setting_lines: Vec<&str> = lines.get(1..).unwrap_or_default().to_vec();
+    assert_eq!(lines.get(1).copied(), Some(SERVICE_HEADER));
+    let setting_lines: Vec<&str> = lines.get(2..).unwrap_or_default().to_vec();
     assert_eq!(setting_lines.len(), 1, "one finding -> one setting line");
     let setting: &str = setting_lines.first().copied().expect("one setting");
     let (directive, value): (&str, &str) = setting
@@ -151,7 +152,7 @@ fn concise_file_sink_writes_warning_then_only_settings() {
 }
 
 #[test]
-fn json_file_sink_writes_report_envelope_v1_round_trippable() {
+fn json_file_sink_writes_report_envelope_v2_round_trippable() {
     let temp: RemoveDirOnDrop = unique_tempdir("json");
     let path: PathBuf = temp.path().join("report.json");
     let finding: Finding = recommend("tests/fixtures/happy.json", Capability::ExpectedRoot);
@@ -163,13 +164,13 @@ fn json_file_sink_writes_report_envelope_v1_round_trippable() {
         .expect("write must succeed against a valid path");
     let bytes: Vec<u8> = fs::read(&path).expect("consumer must read the produced file");
     let value: serde_json::Value =
-        serde_json::from_slice(&bytes).expect("JSON must parse as the v1 envelope");
+        serde_json::from_slice(&bytes).expect("JSON must parse as the v2 envelope");
     assert_eq!(
         value
             .get("schema_version")
             .and_then(serde_json::Value::as_i64),
-        Some(1),
-        "schema_version must be 1 in the wire envelope: {value}"
+        Some(2),
+        "schema_version must be 2 in the wire envelope: {value}"
     );
     let findings: &Vec<serde_json::Value> = value
         .get("findings")

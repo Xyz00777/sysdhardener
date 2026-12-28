@@ -14,7 +14,7 @@
 
 use sysdhardener_core::{
     AddressFamily, CoverageQuality, EventOutcome, Fixture, Report, SchemaVersion, parse_fixture_v1,
-    serialize_report_v1,
+    serialize_report_v2,
 };
 
 const SAMPLE: &str = r#"{
@@ -91,8 +91,8 @@ fn public_api_consumer_round_trip() {
     );
 
     // Empty report round-trips byte-stable.
-    let report: Report<'_> = Report::empty_v1();
-    let bytes: Vec<u8> = serialize_report_v1(&report).expect("public API serialize");
+    let report: Report<'_> = Report::empty_v2();
+    let bytes: Vec<u8> = serialize_report_v2(&report).expect("public API serialize");
     let text = std::str::from_utf8(&bytes).expect("utf-8");
     assert!(text.contains("schema_version"));
     assert!(text.contains("findings"));

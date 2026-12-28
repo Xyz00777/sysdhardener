@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 use crate::capability::LinuxCapability;
+use crate::compatibility::SystemdCompatibility;
 use crate::evidence::EvidenceDomain;
 use crate::fixture::{AddressFamily, CoverageQuality};
 use crate::recommendation::CompatibilityRisk;
@@ -31,13 +32,10 @@ pub struct Finding {
     /// capabilities with no observed successful use. Empty for the
     /// address-family finding; populated for the capability finding.
     pub(crate) recommended_capabilities: Vec<LinuxCapability>,
-    /// Whether the finding's directive is supported by the host's
-    /// systemd version (resolved by the version gate). `true` when
-    /// no host version was detected (conservative path). The gate is
-    /// applied when the analysis runs against a resolved host; the
-    /// projections and the report serialize this flag so the machine
-    /// record explains why a directive was or was not emitted.
-    pub(crate) host_supported: bool,
+    /// Tri-state compatibility with the resolved host systemd version.
+    /// `Unknown` means the host probe failed and is not equivalent to
+    /// `Supported`.
+    pub(crate) systemd_compatibility: SystemdCompatibility,
     pub(crate) evidence_domain: EvidenceDomain,
     pub(crate) evidence_sufficient: bool,
     pub(crate) recommended_value: Option<String>,
@@ -152,14 +150,39 @@ impl Finding {
         &self.aggregate_keys
     }
 
-    /// Whether the finding's directive is supported by the host's
-    /// systemd version. `false` means the gate skipped this directive
-    /// (host detected and older than the directive's introduced-in
-    /// version); `true` is the conservative default when no host
-    /// version was detected.
+    /// Whether this finding is advisory-only and never emitted as a setting.
     #[must_use]
-    pub const fn host_supported(&self) -> bool {
-        self.host_supported
+    pub fn is_advisory(&self) -> bool {
+        !self.evidence_sufficient
+            || self.directive == crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE
+    }
+
+    /// Require companion settings even when a caller projects a subset.
+    pub(crate) fn can_emit(&self, findings: &[Self]) -> bool {
+        let eligible = |f: &Self| !f.is_advisory() && f.systemd_compatibility().is_supported();
+        let has = |name| {
+            findings
+                .iter()
+                .any(|f| f.directive() == name && eligible(f))
+        };
+        eligible(self)
+            && match self.directive() {
+                "IPAddressDeny" | "IPAddressAllow" => has("IPAddressDeny") && has("IPAddressAllow"),
+                "DevicePolicy" | "DeviceAllow" => has("DevicePolicy") && has("DeviceAllow"),
+                "SystemCallFilter" | "SystemCallArchitectures" | "SystemCallErrorNumber" => {
+                    has("SystemCallFilter")
+                        && has("SystemCallArchitectures")
+                        && has("SystemCallErrorNumber")
+                }
+                "ReadWritePaths" => has("ProtectSystem") || has("ProtectHome"),
+                _ => true,
+            }
+    }
+
+    /// Tri-state compatibility with the resolved host systemd version.
+    #[must_use]
+    pub const fn systemd_compatibility(&self) -> SystemdCompatibility {
+        self.systemd_compatibility
     }
 
     /// The evidence domain that supports this directive.
@@ -179,7 +202,7 @@ impl Finding {
 fn collect_capability_source_ids(events: &[crate::observed_event::ObservedEvent]) -> Vec<SourceId> {
     let mut set = std::collections::BTreeSet::new();
     for event in events {
-        if crate::capability::is_capability_event(event) {
+        if crate::capability_evidence::is_capability_event(event) {
             set.insert(event.source_id().clone());
         }
     }
@@ -200,7 +223,7 @@ pub fn recommend_ambient_capabilities_finding(
     event_loss: EventLoss,
     compatibility: &crate::compatibility::CompatibilityRecord,
 ) -> Finding {
-    let recommended = crate::capability::recommend_ambient_capabilities(events);
+    let recommended = crate::capability_evidence::recommend_ambient_capabilities(events);
     Finding {
         directive: crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE,
         basis: FindingBasis::Observation {
@@ -210,7 +233,7 @@ pub fn recommend_ambient_capabilities_finding(
         recommended_families: Vec::new(),
         not_observed_families: Vec::new(),
         recommended_capabilities: recommended,
-        host_supported: true,
+        systemd_compatibility: SystemdCompatibility::Supported,
         evidence_domain: EvidenceDomain::Capabilities,
         evidence_sufficient: coverage == CoverageQuality::Complete && !event_loss.has_loss(),
         recommended_value: None,
@@ -243,9 +266,11 @@ pub fn recommend_capability_bounding_set_finding(
     event_loss: EventLoss,
     compatibility: &crate::compatibility::CompatibilityRecord,
 ) -> Finding {
-    let has_evidence = events.iter().any(crate::capability::is_capability_event);
+    let has_evidence = events
+        .iter()
+        .any(crate::capability_evidence::is_capability_event);
     let recommended = if has_evidence {
-        crate::capability::recommend_capability_bounding_set(events)
+        crate::capability_evidence::recommend_capability_bounding_set(events)
     } else {
         Vec::new()
     };
@@ -258,7 +283,7 @@ pub fn recommend_capability_bounding_set_finding(
         recommended_families: Vec::new(),
         not_observed_families: Vec::new(),
         recommended_capabilities: recommended,
-        host_supported: true,
+        systemd_compatibility: SystemdCompatibility::Supported,
         evidence_domain: EvidenceDomain::Capabilities,
         evidence_sufficient: coverage == CoverageQuality::Complete && !event_loss.has_loss(),
         recommended_value: None,

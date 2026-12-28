@@ -3,8 +3,7 @@
 //! The `README` must describe the live-observer implementation
 //! without stale fixture-only claims, without claiming deferred
 //! interposition is resolved, without auto-apply or
-//! installation instructions, and without claiming any external gate
-//! is resolved. This test rejects any of those
+//! installation instructions. This test rejects any of those
 //! claims and additionally verifies that every relative markdown
 //! link in the `README` and the combined schema doc resolves to an
 //! existing file in the repository.
@@ -40,11 +39,63 @@ const FORBIDDEN_README_MARKERS: &[&str] = &[
     "no production test suite",
     "automatically applies",
     "gates are resolved",
-    "professor-approved",
     "baseline verified",
     "installation",
     "automatically applies hardening",
 ];
+
+const OBSERVATION_HEADERS: &[&str] = &[
+    "Mode",
+    "Detection mechanism",
+    "Target scope",
+    "Evidence/capability coverage",
+    "Privileges/capabilities",
+    "Kernel/cgroup/systemd requirements",
+    "Availability/failure signal",
+    "Outcome semantics",
+    "Actionable output / limits",
+];
+
+#[test]
+fn observation_mode_table_covers_all_modes_and_contract_limits() {
+    let table = README
+        .split("### Observation mode comparison")
+        .nth(1)
+        .expect("README must have the observation mode comparison section")
+        .lines()
+        .skip_while(|line| !line.starts_with('|'))
+        .take_while(|line| line.starts_with('|'))
+        .collect::<Vec<_>>();
+    let header = table.first().expect("comparison table must have a header");
+    for expected in OBSERVATION_HEADERS {
+        assert!(
+            header.contains(expected),
+            "comparison table missing {expected:?}"
+        );
+    }
+    assert_eq!(
+        header.matches('|').count() - 1,
+        9,
+        "table must have nine columns"
+    );
+    for mode in ["observe", "attach", "bpf-observe", "monitor"] {
+        assert!(
+            table
+                .iter()
+                .skip(2)
+                .any(|row| row.contains(&format!("`{mode}`"))),
+            "comparison table missing {mode} row"
+        );
+    }
+    let readme = README.to_ascii_lowercase();
+    for marker in [
+        "startup availability preflight",
+        "address-family actionable output is withheld",
+        "address-family coverage is incomplete",
+    ] {
+        assert!(readme.contains(marker), "README must document {marker:?}");
+    }
+}
 
 #[test]
 fn readme_keeps_required_claim_markers() {

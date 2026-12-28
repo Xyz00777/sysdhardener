@@ -33,7 +33,7 @@ fn default_invocation<'a>(fixture: &'a OsStr, output_dir: &'a OsStr) -> Vec<&'a 
 }
 
 #[test]
-fn default_two_view_output_writes_detailed_and_withholds_incomplete_concise() {
+fn default_report_only_output_writes_detailed_and_no_config() {
     let dir = unique_tempdir("narrative-two-view");
     let outcome = run_bin(&default_invocation(
         fixture_path("degraded.json").as_os_str(),
@@ -60,23 +60,13 @@ fn default_two_view_output_writes_detailed_and_withholds_incomplete_concise() {
         "stderr must explain the refusal, got: {}",
         outcome.stderr
     );
-
-    let concise = std::fs::read_to_string(dir.path().join("hardening.conf"))
-        .expect("hardening.conf readable");
-    let mut lines = concise.lines();
-    let warning = lines.next().expect("concise view must have a warning line");
-    assert_eq!(
-        lines.next(),
-        None,
-        "incomplete evidence must leave only the warning, got: {concise}"
-    );
     assert!(
-        warning.starts_with("# WARNING:"),
-        "concise line 1 is the warning line, got: {concise}"
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
     );
     assert_eq!(
         dir_entries(dir.path()),
-        vec!["findings.txt", "hardening.conf"]
+        vec![".sysdhardener-current-run", "findings.txt"]
     );
 }
 
@@ -94,7 +84,10 @@ fn json_only_opt_in_writes_report_envelope_and_nothing_else() {
     ]);
     let outcome = run_bin(&args);
     assert_eq!(outcome.code, Some(0), "stderr: {}", outcome.stderr);
-    assert_eq!(dir_entries(dir.path()), vec!["report.json"]);
+    assert_eq!(
+        dir_entries(dir.path()),
+        vec![".sysdhardener-current-run", "report.json"]
+    );
 
     let report: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&json_path).expect("report.json readable"))
@@ -103,7 +96,7 @@ fn json_only_opt_in_writes_report_envelope_and_nothing_else() {
         report
             .get("schema_version")
             .and_then(serde_json::Value::as_u64),
-        Some(1)
+        Some(2)
     );
     let finding = report
         .get("findings")
@@ -123,13 +116,7 @@ fn json_only_opt_in_writes_report_envelope_and_nothing_else() {
 }
 
 #[test]
-fn non_root_visibility_degrades_complete_fixture_coverage_label() {
-    // The happy fixture declares wire coverage "complete" with zero
-    // dropped events, so the only source of a "degraded" effective
-    // coverage label is the process visibility classification: the
-    // real probe runs as a non-root effective UID (DegradedNonRoot),
-    // which degrades the composed coverage. This is the non-root
-    // execution path; production exposes no flag that lies about UID.
+fn replay_visibility_does_not_degrade_complete_fixture_coverage() {
     let dir = unique_tempdir("narrative-degraded-label");
     let outcome = run_bin(&default_invocation(
         fixture_path("happy.json").as_os_str(),
@@ -140,12 +127,12 @@ fn non_root_visibility_degrades_complete_fixture_coverage_label() {
     let detailed =
         std::fs::read_to_string(dir.path().join("findings.txt")).expect("findings.txt readable");
     assert!(
-        detailed.contains("coverage: degraded"),
-        "non-root visibility must degrade the coverage label, got: {detailed}"
+        detailed.contains("coverage: complete"),
+        "complete fixture evidence must stay complete regardless of replay UID, got: {detailed}"
     );
     assert!(
         detailed.contains("dropped_events=0"),
-        "fixture declares no event loss, so the degraded label is visibility-driven, got: {detailed}"
+        "fixture declares no event loss, got: {detailed}"
     );
 }
 
@@ -213,7 +200,7 @@ fn same_invocation_twice_in_distinct_temp_roots_is_byte_identical() {
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
 
-    for artifact in ["findings.txt", "hardening.conf", "report.json"] {
+    for artifact in ["findings.txt", "report.json"] {
         let bytes_a = std::fs::read(dir_a.path().join(artifact)).expect("first artifact readable");
         let bytes_b = std::fs::read(dir_b.path().join(artifact)).expect("second artifact readable");
         assert_eq!(

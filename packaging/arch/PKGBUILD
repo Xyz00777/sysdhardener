@@ -1,0 +1,16 @@
+pkgname=sysdhardener
+pkgver=0.13.0
+pkgrel=1
+pkgdesc='Generate systemd hardening recommendations from syscall evidence'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Xyz00777/sysdhardener'
+license=('MIT')
+depends=('glibc>=2.35' 'gcc-libs')
+options=('!strip' '!debug')
+source=("$pkgname-linux-$CARCH.tar.gz" 'stage-assets.sh')
+sha256sums=("${SHA256:?set the trusted archive digest}" "${STAGE_SHA256:?set the staging script digest}")
+
+package() {
+  cd "${srcdir:?}" || return 1
+  bash ./stage-assets.sh "${pkgdir:?}/usr" "$pkgver"
+}

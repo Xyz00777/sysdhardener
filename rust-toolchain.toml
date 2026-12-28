@@ -9,5 +9,5 @@
 # because no `rustup` is on the PATH inside the dev shell and Cargo
 # uses the compiler that Nix provides.
 channel = "1.87.0"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
 profile = "default"

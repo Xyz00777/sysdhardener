@@ -29,6 +29,8 @@ pub struct ObservedEvent {
     /// tracee's cgroup so the report can attribute events to the
     /// service's cgroup (the production observer's attribution unit).
     cgroup: Option<String>,
+    syscall: Option<String>,
+    args_unknown: bool,
 }
 
 impl ObservedEvent {
@@ -114,7 +116,29 @@ impl ObservedEvent {
             args,
             pid,
             cgroup,
+            syscall: None,
+            args_unknown: false,
         }
+    }
+
+    /// Attach optional structured syscall metadata.
+    #[must_use]
+    pub fn with_syscall_metadata(mut self, syscall: Option<String>, args_unknown: bool) -> Self {
+        self.syscall = syscall;
+        self.args_unknown = args_unknown;
+        self
+    }
+
+    /// Canonical syscall name when the producer provides structured metadata.
+    #[must_use]
+    pub fn syscall(&self) -> Option<&str> {
+        self.syscall.as_deref()
+    }
+
+    /// Whether argument decoding for this event was incomplete.
+    #[must_use]
+    pub const fn args_unknown(&self) -> bool {
+        self.args_unknown
     }
 
     /// The pid of the process that produced this event, when known.

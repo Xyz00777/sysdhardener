@@ -43,19 +43,20 @@ use std::collections::HashMap;
 use std::process::Command;
 use std::sync::atomic::Ordering;
 
-use sysdhardener_core::ObservedEvent;
+use sysdhardener_core::{BoundedEventBuffer, CaptureLimits, ObservedEvent, ProcessIdentity};
 
+use crate::identity::current_process_identity;
+use crate::live_metadata::init_deadline;
 use crate::ptrace_abi::{capture_entry, handle_exit, read_regs};
 use crate::signal::{
-    FORWARD_SIGNAL, alarm_fired, arm_timer, disarm_timer, handle_forward_flag,
-    install_forward_handlers,
+    FORWARD_SIGNAL, alarm_fired, disarm_timer, handle_forward_flag, install_forward_handlers,
 };
 use crate::spawn::spawn_tracee;
 use crate::tracee::{
     TraceeState, clean_up_tracees, handle_fork_event, handle_tracee_exit, is_fork_event,
     register_new_tracee, resume, setup_trace_options, wait_for_stop,
 };
-use crate::{ObservationResult, TargetStatus, process_status::TraceCapture};
+use crate::{CaptureOptions, ObservationResult, TargetStatus, process_status::TraceCapture};
 
 /// The tracing mode: spawn a child or attach to an existing process tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,26 @@ pub enum ObserveError {
     /// Reading the target's memory (sockaddr) failed.
     #[error("target memory read failed: {0}")]
     Memory(String),
+    /// The observer lacked permission for a ptrace operation.
+    #[error(
+        "ptrace permission denied during {operation} for pid {pid} (errno {errno}); requires a same-uid descendant or CAP_SYS_PTRACE"
+    )]
+    Privilege {
+        /// The ptrace operation that was denied.
+        operation: &'static str,
+        /// The target pid.
+        pid: i32,
+        /// The errno returned by ptrace.
+        errno: i32,
+    },
+    /// A `PTRACE_INTERRUPT` transition failed.
+    #[error("ptrace interrupt failed for pid {pid} (errno {errno})")]
+    Interrupt {
+        /// The thread whose interrupt failed.
+        pid: i32,
+        /// The errno returned by ptrace.
+        errno: i32,
+    },
 }
 
 /// The ptrace-based observer. A unit value; each [`observe`] call
@@ -123,13 +144,64 @@ pub fn observe_command(command: &mut Command) -> Result<Vec<ObservedEvent>, Obse
 pub fn observe_command_with_status(
     command: &mut Command,
 ) -> Result<ObservationResult, ObserveError> {
+    observe_command_with_limits(command, CaptureLimits::default())
+}
+
+/// Spawn `command` and capture process-tree events under explicit
+/// event, byte, and duration limits.
+///
+/// # Errors
+/// Returns [`ObserveError`] when spawning or tracing fails.
+pub fn observe_command_with_limits(
+    command: &mut Command,
+    limits: CaptureLimits,
+) -> Result<ObservationResult, ObserveError> {
+    observe_command_with_limits_and_identity(command, limits, None)
+}
+
+/// Spawn `command` under explicit limits with an optional target execution
+/// identity. Changing identity requires root; specifying the current
+/// identity is accepted without privilege changes.
+///
+/// # Errors
+/// Returns [`ObserveError`] when spawning, credential transition, or
+/// tracing fails.
+pub fn observe_command_with_limits_and_identity(
+    command: &mut Command,
+    limits: CaptureLimits,
+    identity: Option<&ProcessIdentity>,
+) -> Result<ObservationResult, ObserveError> {
+    observe_command_with_limits_and_options(command, limits, identity, CaptureOptions::default())
+}
+
+/// Spawn `command` with explicit limits, optional identity, and capture options.
+///
+/// # Errors
+/// Returns [`ObserveError`] when spawning, credential transition, or
+/// tracing fails.
+pub fn observe_command_with_limits_and_options(
+    command: &mut Command,
+    limits: CaptureLimits,
+    identity: Option<&ProcessIdentity>,
+    options: CaptureOptions,
+) -> Result<ObservationResult, ObserveError> {
     let _guard = OBSERVE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sig_guard = install_forward_handlers();
-    let pid = spawn_tracee(command)?;
-    let capture = run_trace_loop(&[pid], TraceMode::Spawn, None)?;
-    Ok(ObservationResult::new(capture.events, capture.main_status))
+    let current = current_process_identity();
+    let changes_identity = identity.is_some_and(|requested| requested != &current);
+    if changes_identity && unsafe { libc::geteuid() } != 0 {
+        return Err(ObserveError::Spawn(
+            "changing target uid/gid/groups requires root".to_owned(),
+        ));
+    }
+    let pid = spawn_tracee(command, changes_identity.then_some(identity).flatten())?;
+    let capture = run_trace_loop(&[pid], TraceMode::Spawn, limits, options)?;
+    Ok(ObservationResult::new(
+        capture,
+        sysdhardener_core::CoverageState::Complete,
+    ))
 }
 
 /// The main wait loop: drive every tracee until the process tree is
@@ -146,26 +218,25 @@ impl Drop for TraceLoopGuard<'_> {
     }
 }
 
-fn init_deadline(ms: Option<u64>) -> Result<Option<std::time::Instant>, ObserveError> {
-    ms.map(|d| {
-        arm_timer(d);
-        std::time::Instant::now()
-            .checked_add(std::time::Duration::from_millis(d))
-            .ok_or_else(|| ObserveError::Wait("duration overflow".to_owned()))
-    })
-    .transpose()
-}
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "the ptrace wait loop is one state machine; extracting branches obscures the stop transitions"
+)]
 pub(super) fn run_trace_loop(
     initial_pids: &[libc::pid_t],
     mode: TraceMode,
-    duration_ms: Option<u64>,
+    limits: CaptureLimits,
+    options: CaptureOptions,
 ) -> Result<TraceCapture, ObserveError> {
-    let deadline = init_deadline(duration_ms)?;
+    let deadline = init_deadline(limits.duration())?;
     let main_pid = initial_pids.first().copied().unwrap_or(0);
     // Parent: drive the trace loop over the whole process tree.
-    let mut events: Vec<ObservedEvent> = Vec::new();
+    let mut events = BoundedEventBuffer::new(limits);
     let mut main_status = TargetStatus::Unknown;
+    let mut interrupted = false;
+    let mut unknown_syscall = false;
+    let mut executable_version = None;
+    let mut identity = None;
     let mut tracees: HashMap<libc::pid_t, TraceeState> = initial_pids
         .iter()
         .map(|&p| (p, TraceeState::new()))
@@ -178,11 +249,13 @@ pub(super) fn run_trace_loop(
     loop {
         if let Some(dl) = deadline {
             if std::time::Instant::now() >= dl || alarm_fired() {
+                events.note_duration_limit();
                 break;
             }
         }
         if mode == TraceMode::Attach && FORWARD_SIGNAL.load(Ordering::SeqCst) != 0 {
             FORWARD_SIGNAL.store(0, Ordering::SeqCst);
+            interrupted = true;
             break;
         }
         if mode == TraceMode::Spawn && handle_forward_flag(guard.tracees) {
@@ -198,6 +271,15 @@ pub(super) fn run_trace_loop(
             continue;
         }
         if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
+            if libc::WIFEXITED(status) {
+                if let Some(state) = guard.tracees.get_mut(&waited) {
+                    if let Some(event) =
+                        crate::ptrace_abi::terminal_event(waited, events.seen_events(), state)
+                    {
+                        events.push(event);
+                    }
+                }
+            }
             if waited == main_pid && mode == TraceMode::Spawn {
                 main_status = TargetStatus::from_wait_status(status);
             }
@@ -241,17 +323,13 @@ pub(super) fn run_trace_loop(
             // initial child, the creation stop for fork children).
             // Set the trace options so syscall stops carry
             // SIGTRAP|0x80 and fork events are reported.
+            if waited == main_pid && mode == TraceMode::Spawn && stop_sig == libc::SIGTRAP {
+                executable_version = crate::identity::executable_fingerprint(waited);
+                identity = crate::identity::read_process_identity(waited);
+            }
             setup_trace_options(waited)?;
             state.options_set = true;
-            // SAFETY: resume the tracee to its first syscall stop.
-            unsafe {
-                libc::ptrace(
-                    libc::PTRACE_SYSCALL,
-                    waited,
-                    std::ptr::null_mut::<libc::c_void>(),
-                    std::ptr::null_mut::<libc::c_void>(),
-                );
-            }
+            resume(waited, state, 0);
             continue;
         }
 
@@ -260,7 +338,7 @@ pub(super) fn run_trace_loop(
             // mark in_syscall = true so the upcoming execve syscall-exit stop is
             // recognized as an exit stop and does not invert subsequent syscalls.
             state.in_syscall = true;
-            state.pending = None;
+            // Preserve the entry for a successful execve/execveat.
             resume(waited, state, 0);
             continue;
         }
@@ -278,10 +356,14 @@ pub(super) fn run_trace_loop(
             let is_entry: bool = !state.in_syscall;
             if is_entry {
                 state.in_syscall = true;
-                state.pending = capture_entry(waited, &regs);
+                state.pending = capture_entry(waited, &regs, options.capture_all_syscalls);
+                unknown_syscall |= options.capture_all_syscalls && state.pending.is_none();
             } else {
                 state.in_syscall = false;
-                state.pending = handle_exit(waited, &regs, state.pending.take(), &mut events);
+                let index: usize = usize::try_from(events.seen_events()).unwrap_or(usize::MAX);
+                if let Some(event) = handle_exit(waited, &regs, index, state) {
+                    events.push(event);
+                }
             }
             resume(waited, state, 0);
         } else {
@@ -291,8 +373,15 @@ pub(super) fn run_trace_loop(
         }
     }
 
+    let captured = events.finish();
+    let events = crate::live_endpoint::annotate_endpoint_stability(captured.events);
     Ok(TraceCapture {
         events,
         main_status,
+        stats: captured.stats,
+        interrupted,
+        unknown_syscall,
+        executable_version,
+        identity,
     })
 }

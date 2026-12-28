@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use sysdhardener_core::{
     AnalysisInput, Capability, CompatibilityRecord, DetailedEntry, Report, RestrictAddressFamilies,
-    run_analysis, serialize_report_v1,
+    run_analysis, serialize_report_v2,
 };
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -80,6 +80,7 @@ const fn input_from<'a>(
         fixture_bytes: bytes,
         visibility,
         compatibility,
+        target_systemd_version: None,
         raw_event_log_limit: limit,
     }
 }
@@ -109,14 +110,14 @@ fn info_lifecycle_events_carry_stable_machine_fields() {
         "started line carries dropped count"
     );
     assert!(
-        text.contains("findings=1"),
+        text.contains("findings=13"),
         "completed line carries finding count"
     );
-    assert_eq!(output.detailed.entries().len(), 1);
+    assert_eq!(output.detailed.entries().len(), 13);
     assert_eq!(
         output.concise.lines().len(),
-        2,
-        "warning line + one setting line"
+        15,
+        "warning line + [Service] header + thirteen settings"
     );
 }
 
@@ -208,7 +209,7 @@ fn recommendation_output_identical_across_all_log_levels() {
             run_analysis(&input).expect("analysis must succeed at every level")
         });
         let report =
-            serialize_report_v1(&Report::with_findings(&[output.finding])).expect("serialize");
+            serialize_report_v2(&Report::with_findings(&[output.finding])).expect("serialize");
         surfaces.push((
             report,
             output.detailed.entries().to_vec(),

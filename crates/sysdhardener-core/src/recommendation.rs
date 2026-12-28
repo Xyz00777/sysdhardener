@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use crate::aggregate::{AddressFamilyAggregate, AddressFamilyBundle};
-use crate::compatibility::{CompatibilityRecord, validate_compatibility};
+use crate::compatibility::{CompatibilityRecord, SystemdCompatibility, validate_compatibility};
 use crate::error::Error;
 use crate::evidence::EvidenceDomain;
 use crate::finding::Finding;
@@ -102,9 +102,30 @@ pub enum ContradictionCondition {
 pub struct EventLoss {
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
+    pub(crate) truncated: bool,
 }
 
 impl EventLoss {
+    pub(crate) const fn from_counts(seen_events: u32, dropped_events: u32) -> Self {
+        Self {
+            seen_events,
+            dropped_events,
+            truncated: false,
+        }
+    }
+
+    pub(crate) const fn from_observation(
+        seen_events: u32,
+        dropped_events: u32,
+        truncated: bool,
+    ) -> Self {
+        Self {
+            seen_events,
+            dropped_events,
+            truncated,
+        }
+    }
+
     /// Number of events the observer captured in the window.
     #[must_use]
     pub const fn seen_events(&self) -> u32 {
@@ -117,10 +138,16 @@ impl EventLoss {
         self.dropped_events
     }
 
-    /// Whether any event loss was declared.
+    /// Whether a capture budget truncated the observation window.
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Whether any event loss or capture truncation was declared.
     #[must_use]
     pub const fn has_loss(&self) -> bool {
-        self.dropped_events > 0
+        self.dropped_events > 0 || self.truncated
     }
 }
 
@@ -177,6 +204,13 @@ pub enum ValidationProcedure {
     ConfirmNoOutOfSetUse,
 }
 
+fn is_address_family_evidence(family: AddressFamily) -> bool {
+    !matches!(
+        family,
+        AddressFamily::Other("capability" | "fs" | "syscall")
+    )
+}
+
 /// Produce the single provisional `RestrictAddressFamilies=` candidate
 /// from recommendation-local evidence.
 ///
@@ -200,14 +234,13 @@ pub fn recommend_restrict_address_families(
     validate_compatibility(compatibility)?;
 
     let coverage: CoverageQuality = combine_visibility(visibility, bundle.coverage());
-    // Only the closed set of known families is recommendation
-    // evidence. `Other` families (e.g. the observer's
-    // `Other("capability")` events) are not `RestrictAddressFamilies=`
-    // candidates and must never enter the allow-list.
+    // Preserve every observed address family, including `Other` families
+    // the observer could not map. Pseudo-families (`capability`, `fs`)
+    // carry non-address-family evidence and are excluded here.
     let observed: Vec<AddressFamily> = bundle
         .entries()
         .map(AddressFamilyAggregate::family)
-        .filter(|family| KNOWN_FAMILIES.contains(family))
+        .filter(|family| is_address_family_evidence(*family))
         .collect();
     let recommended: Vec<AddressFamily> = bundle
         .entries()
@@ -217,10 +250,10 @@ pub fn recommend_restrict_address_families(
         // denying it would break the service with EAFNOSUPPORT. Only a
         // representative `Error` outcome with no successful/unknown
         // sibling is excluded (a family the service provably cannot
-        // use).
+        // use). `Other` families can never enter the systemd allow-list.
         .filter(|entry| entry.representative_outcome() != EventOutcome::Error)
         .map(AddressFamilyAggregate::family)
-        .filter(|family| observed.contains(family))
+        .filter(|family| KNOWN_FAMILIES.contains(family))
         .collect();
     let not_observed: Vec<AddressFamily> = KNOWN_FAMILIES
         .iter()
@@ -257,13 +290,13 @@ pub fn recommend_restrict_address_families(
 
     let aggregate_keys: Vec<String> = bundle
         .entries()
-        .filter(|entry| KNOWN_FAMILIES.contains(&entry.family()))
+        .filter(|entry| is_address_family_evidence(entry.family()))
         .map(|entry| entry.key().to_owned())
         .collect();
     let mut source_ids: BTreeSet<SourceId> = BTreeSet::new();
     for id in bundle
         .entries()
-        .filter(|entry| KNOWN_FAMILIES.contains(&entry.family()))
+        .filter(|entry| is_address_family_evidence(entry.family()))
         .flat_map(AddressFamilyAggregate::source_ids)
     {
         source_ids.insert(SourceId::parse(&id)?);
@@ -274,9 +307,12 @@ pub fn recommend_restrict_address_families(
         verification: compatibility.verification_status(),
         source_ref: compatibility.source_ref().clone(),
     };
-    let unknown_address_family = bundle
-        .entries()
-        .any(|entry| matches!(entry.family(), AddressFamily::Other(tag) if tag != "capability"));
+    let unknown_address_family = bundle.entries().any(|entry| {
+        matches!(
+            entry.family(),
+            AddressFamily::Other(tag) if tag != "capability" && tag != "fs" && tag != "syscall"
+        )
+    });
     let evidence_sufficient = coverage == CoverageQuality::Complete
         && bundle.dropped_events() == 0
         && !unknown_address_family;
@@ -288,7 +324,7 @@ pub fn recommend_restrict_address_families(
         recommended_families: recommended,
         not_observed_families: not_observed,
         recommended_capabilities: Vec::new(),
-        host_supported: true,
+        systemd_compatibility: SystemdCompatibility::Supported,
         evidence_domain: EvidenceDomain::AddressFamilies,
         evidence_sufficient,
         recommended_value: None,
@@ -298,6 +334,7 @@ pub fn recommend_restrict_address_families(
         event_loss: EventLoss {
             seen_events: bundle.seen_events(),
             dropped_events: bundle.dropped_events(),
+            truncated: false,
         },
         contradiction_conditions,
         compatibility_risk,

@@ -12,6 +12,11 @@
 use std::net::UdpSocket;
 
 fn main() {
+    // SAFETY: the test target opts into being traced by any same-uid
+    // process so the CLI attach E2E can exercise non-descendant attach.
+    unsafe {
+        libc::prctl(libc::PR_SET_PTRACER, libc::PR_SET_PTRACER_ANY, 0, 0, 0);
+    }
     for _ in 0..60 {
         let udp = UdpSocket::bind("127.0.0.1:0").expect("udp bind must succeed");
         drop(udp);

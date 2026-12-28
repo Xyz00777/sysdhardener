@@ -38,21 +38,59 @@
 
 mod arch;
 mod attach;
+mod attach_seize;
+mod attach_tree;
 mod capture;
 mod decode;
+mod endpoint;
+mod event_patch;
+mod fs_meta;
 mod fs_trace;
+mod identity;
+mod live_endpoint;
+#[cfg(test)]
+mod live_endpoint_tests;
+mod live_metadata;
+mod mapping_args;
+mod observer_probe;
 mod ptrace_abi;
+mod restriction_args;
 mod signal;
 mod spawn;
 mod syscall;
 mod tracee;
 
-pub use attach::{observe_pid, observe_pid_with_duration, systemd_unit_from_cgroup};
-pub use capture::{ObserveError, PtraceObserver, observe_command, observe_command_with_status};
+pub use attach::{
+    observe_pid, observe_pid_with_duration, observe_pid_with_limits,
+    observe_pid_with_limits_and_options, systemd_unit_from_cgroup,
+};
+pub use capture::{
+    ObserveError, PtraceObserver, observe_command, observe_command_with_limits,
+    observe_command_with_limits_and_identity, observe_command_with_limits_and_options,
+    observe_command_with_status,
+};
 pub use decode::{
     DecodedSyscall, OBSERVER_SOURCE_ID, decode_syscall, decode_syscall_indexed,
     decode_syscall_indexed_fs,
 };
-pub use syscall::{KNOWN_UNDELIVERED_SYSCALLS, SyscallNumber, syscall_number_from_regs};
+pub use identity::{current_process_identity, read_process_identity};
+pub use observer_probe::exercise_probe_syscalls;
+pub use syscall::{SyscallNumber, syscall_number_from_regs, syscall_number_from_regs_all};
+
+/// Options controlling optional observer evidence capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureOptions {
+    /// Emit an event for every syscall resolved through the complete
+    /// architecture catalog (enabled by default).
+    pub capture_all_syscalls: bool,
+}
+
+impl Default for CaptureOptions {
+    fn default() -> Self {
+        Self {
+            capture_all_syscalls: true,
+        }
+    }
+}
 mod process_status;
 pub use process_status::{ObservationResult, TargetStatus};

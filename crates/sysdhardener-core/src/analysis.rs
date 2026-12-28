@@ -24,19 +24,23 @@
 //! level is a verbosity control, never a confidence input, so the
 //! report output is byte-identical at every level.
 
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible helpers are read by sibling analysis modules"
+)]
+
 use crate::aggregate::{AddressFamilyBundle, aggregate_address_family_evidence};
-use crate::analysis_evidence::{apply_actionability, assess_evidence, warn_if_withheld};
-use crate::analysis_output::{phase_failed, project_outputs, serialize_output};
+use crate::analysis_output::phase_failed;
 use crate::compatibility::CompatibilityRecord;
 use crate::error::Error;
 use crate::evidence::{ActionableOutput, EvidenceContext};
 use crate::finding::Finding;
-use crate::fixture::{CoverageQuality, Fixture, parse_fixture_v1};
+use crate::fixture::Fixture;
+use crate::identity::ProcessIdentity;
 use crate::logging::RawEventLog;
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
 use crate::projection::{ConciseProjection, DetailedProjection};
-use crate::recommendation::recommend_restrict_address_families;
 
 /// Default cap for raw-event TRACE lines per run.
 ///
@@ -54,6 +58,8 @@ pub struct AnalysisInput<'a> {
     pub visibility: Capability,
     /// Registry compatibility evidence for the directive.
     pub compatibility: &'a CompatibilityRecord,
+    /// Explicit target systemd major version override, when supplied.
+    pub target_systemd_version: Option<u32>,
     /// Maximum number of raw events to emit at `TRACE`; `0` disables.
     pub raw_event_log_limit: usize,
 }
@@ -100,6 +106,16 @@ pub struct OutputSummary {
     /// The cgroup paths of the processes that produced the observed
     /// events, sorted and deduplicated. Empty for fixture input.
     pub observed_cgroups: Vec<String>,
+    /// Actual observed process identity, when available.
+    pub target_identity: Option<ProcessIdentity>,
+    /// Requested/expected service identity, when supplied.
+    pub expected_identity: Option<ProcessIdentity>,
+    /// Whether the observed identity differs from the expected context.
+    pub identity_mismatch: bool,
+    /// Stable identity warning, when present.
+    pub identity_warning: Option<&'static str>,
+    /// Recorded identity and capability transition attempts from the capture.
+    pub privilege_transitions: Vec<crate::PrivilegeTransition>,
 }
 
 /// Run the deterministic analysis pipeline over one fixture envelope.
@@ -115,14 +131,30 @@ pub struct OutputSummary {
 /// Returns the typed [`Error`] of the first failing phase (parse,
 /// aggregate, recommend, project, or serialize).
 pub fn run_analysis(input: &AnalysisInput<'_>) -> Result<OutputSummary, Error> {
+    run_analysis_with_seccomp(input, None)
+}
+
+/// Run the deterministic fixture pipeline with optional opt-in seccomp options.
+///
+/// # Errors
+/// Returns the typed error of the first failing phase.
+pub fn run_analysis_with_seccomp(
+    input: &AnalysisInput<'_>,
+    seccomp: Option<&crate::SeccompOptions<'_>>,
+) -> Result<OutputSummary, Error> {
     let fixture = parse_fixture(input.fixture_bytes)?;
-    run_analysis_from_fixture(
+    let target = input
+        .target_systemd_version
+        .map(|major| crate::systemd_version::SystemdVersion { major });
+    run_analysis_from_fixture_with_context_and_seccomp(
         &fixture,
         input.visibility,
         input.compatibility,
         input.raw_event_log_limit,
-        None,
+        target,
         &[],
+        EvidenceContext::fixture(),
+        seccomp,
     )
 }
 
@@ -130,10 +162,11 @@ pub fn run_analysis(input: &AnalysisInput<'_>) -> Result<OutputSummary, Error> {
 /// [`Fixture`]. Shared by the fixture path ([`run_analysis`]) and the
 /// live-observer path, so both evidence sources run the same engine.
 ///
-/// `host` is the resolved host systemd version (runtime probe). The
-/// gate marks each finding's `host_supported` flag: directives the
-/// host does not support are skipped by the projections and flagged
-/// in the report.
+/// `host` is an explicit target override or probed host systemd version
+/// used after fixture metadata when resolving the compatibility target.
+/// The gate marks each finding's `systemd_compatibility` tri-state:
+/// unsupported and unknown directives stay in detailed/JSON reports but
+/// are skipped by the concise projection and cannot authorize settings.
 ///
 /// # Errors
 /// Returns the typed [`Error`] of the first failing phase (aggregate,
@@ -169,7 +202,9 @@ pub fn run_analysis_from_fixture(
 /// recommend, project, or serialize).
 #[allow(
     clippy::too_many_arguments,
-    reason = "the public analysis seam keeps fixture, visibility, compatibility, host, gaps, and context explicit"
+    clippy::too_many_lines,
+    clippy::needless_pass_by_value,
+    reason = "the public analysis seam keeps fixture, visibility, compatibility, host, gaps, and owned context explicit"
 )]
 pub fn run_analysis_from_fixture_with_context(
     fixture: &Fixture,
@@ -180,107 +215,60 @@ pub fn run_analysis_from_fixture_with_context(
     known_gaps: &[&'static str],
     context: EvidenceContext,
 ) -> Result<OutputSummary, Error> {
-    let bundle = aggregate_evidence(fixture, raw_event_log_limit)?;
-    let mut finding = derive_candidate(&bundle, visibility, compatibility)?;
-    // The capability recommendation is only meaningful when the
-    // observer actually captured capability evidence. Fixture input
-    // (and live runs with no capability syscalls) must not produce a
-    // "drop every capability" candidate.
-    let capability_events: Vec<ObservedEvent> = fixture
+    run_analysis_from_fixture_with_context_and_seccomp(
+        fixture,
+        visibility,
+        compatibility,
+        raw_event_log_limit,
+        host,
+        known_gaps,
+        context,
+        None,
+    )
+}
+
+/// Run deterministic analysis with optional opt-in seccomp derivation.
+///
+/// # Errors
+/// Returns the same typed phase errors as [`run_analysis_from_fixture_with_context`].
+#[allow(
+    clippy::too_many_arguments,
+    clippy::needless_pass_by_value,
+    reason = "the public analysis seam keeps fixture, visibility, compatibility, host, gaps, context, and seccomp options explicit"
+)]
+pub fn run_analysis_from_fixture_with_context_and_seccomp(
+    fixture: &Fixture,
+    visibility: Capability,
+    compatibility: &CompatibilityRecord,
+    raw_event_log_limit: usize,
+    host: Option<crate::systemd_version::SystemdVersion>,
+    known_gaps: &[&'static str],
+    context: EvidenceContext,
+    seccomp: Option<&crate::SeccompOptions<'_>>,
+) -> Result<OutputSummary, Error> {
+    crate::analysis_run::run_analysis_from_fixture_with_context_and_seccomp(
+        fixture,
+        visibility,
+        compatibility,
+        raw_event_log_limit,
+        host,
+        known_gaps,
+        context,
+        seccomp,
+    )
+}
+
+pub(crate) fn capability_events(fixture: &Fixture) -> Vec<ObservedEvent> {
+    fixture
         .events()
         .iter()
-        .filter(|e| crate::capability::is_capability_event(e))
+        .filter(|event| crate::capability_evidence::is_capability_event(event))
         .cloned()
-        .collect();
-    let mut capability_finding = crate::finding::recommend_capability_bounding_set_finding(
-        &capability_events,
-        finding.coverage(),
-        finding.event_loss(),
-        compatibility,
-    );
-    // AmbientCapabilities= re-grants the capabilities the service
-    // provably used; meaningful only when capability evidence exists.
-    let ambient_finding = crate::finding::recommend_ambient_capabilities_finding(
-        &capability_events,
-        finding.coverage(),
-        finding.event_loss(),
-        compatibility,
-    );
-    // Version gate: mark each finding's host_supported flag. The
-    // projections skip unsupported directives and the report records
-    // the flag so the machine artifact explains the decision.
-    let gate = |f: &mut Finding| {
-        let introduced = crate::systemd_version::directive_introduced_in(f.directive());
-        f.host_supported =
-            introduced.is_none_or(|major| crate::systemd_version::directive_supported(host, major));
-    };
-    gate(&mut finding);
-    gate(&mut capability_finding);
-    let mut ambient_finding = ambient_finding;
-    gate(&mut ambient_finding);
-    let mut findings: Vec<Finding> = Vec::new();
-    if bundle
-        .entries()
-        .any(|e| crate::recommendation::KNOWN_FAMILIES.contains(&e.family()))
-    {
-        findings.push(finding.clone());
-    }
-    if !capability_events.is_empty() {
-        findings.push(capability_finding.clone());
-        findings.push(ambient_finding.clone());
-    }
-    let fs_agg = crate::filesystem::FsAggregator::from_events(fixture.events());
-    if !fs_agg.events().is_empty() {
-        for mut f in crate::filesystem::derive_filesystem_findings_with_loss(
-            &fs_agg,
-            visibility,
-            finding.coverage(),
-            finding.event_loss(),
-            host,
-        ) {
-            gate(&mut f);
-            findings.push(f);
-        }
-    }
-    let actionability = assess_evidence(
-        fixture,
-        &finding,
-        !capability_events.is_empty(),
-        !fs_agg.events().is_empty(),
-        context,
-    );
-    apply_actionability(
-        &actionability,
-        &mut finding,
-        &mut capability_finding,
-        &mut ambient_finding,
-        &mut findings,
-    );
-    warn_if_withheld(&actionability);
-    let (detailed, mut concise) = project_outputs(&findings)?;
-    if !actionability.is_actionable() {
-        concise = ConciseProjection::empty();
-    }
-    let observed_pids = fixture.observed_pids();
-    let observed_cgroups = fixture.observed_cgroups();
-    let report_bytes = serialize_output(&findings, host, known_gaps, &observed_cgroups)?;
-    Ok(OutputSummary {
-        finding,
-        capability_finding,
-        ambient_finding,
-        findings,
-        detailed,
-        concise,
-        actionability,
-        report_bytes,
-        observed_pids,
-        known_gaps: known_gaps.to_vec(),
-        observed_cgroups,
-    })
+        .collect()
 }
 
 fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
-    let fixture = parse_fixture_v1(bytes).map_err(|e| phase_failed("parse", e))?;
+    let fixture = crate::fixture::parse_fixture(bytes).map_err(|e| phase_failed("parse", e))?;
     tracing::info!(
         target: "sysdhardener.analysis",
         phase = "parse",
@@ -293,7 +281,7 @@ fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
     Ok(fixture)
 }
 
-fn aggregate_evidence(
+pub(crate) fn aggregate_evidence(
     fixture: &Fixture,
     raw_event_log_limit: usize,
 ) -> Result<AddressFamilyBundle, Error> {
@@ -329,37 +317,4 @@ fn aggregate_evidence(
         );
     }
     Ok(bundle)
-}
-
-fn derive_candidate(
-    bundle: &AddressFamilyBundle,
-    visibility: Capability,
-    compatibility: &CompatibilityRecord,
-) -> Result<Finding, Error> {
-    let finding = recommend_restrict_address_families(bundle, visibility, compatibility)
-        .map_err(|e| phase_failed("recommend", e))?;
-    tracing::info!(
-        target: "sysdhardener.analysis",
-        phase = "recommend",
-        directive = %finding.directive(),
-        "candidate derived"
-    );
-    if matches!(
-        visibility,
-        Capability::DegradedNonRoot | Capability::Unknown
-    ) {
-        tracing::warn!(target: "sysdhardener.analysis", phase = "recommend", visibility = ?visibility, "degraded visibility; complete observation cannot be established");
-    }
-    if finding.coverage() == CoverageQuality::Degraded {
-        tracing::warn!(target: "sysdhardener.analysis", phase = "recommend", coverage = ?finding.coverage(), "effective coverage is degraded; absence remains provisional");
-    }
-    tracing::debug!(
-        target: "sysdhardener.analysis",
-        phase = "recommend",
-        basis = ?finding.basis(),
-        provisional = ?finding.provisional(),
-        recommended_families = ?finding.recommended_families(),
-        "mapping decision"
-    );
-    Ok(finding)
 }

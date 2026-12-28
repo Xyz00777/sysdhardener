@@ -28,33 +28,57 @@ use super::ObserveError;
 use crate::arch::SyscallRegs;
 
 /// Handle a syscall-entry stop: capture socket and filesystem arguments.
-pub(super) fn capture_entry(pid: libc::pid_t, regs: &SyscallRegs) -> Option<PendingSyscall> {
+pub(super) fn capture_entry(
+    pid: libc::pid_t,
+    regs: &SyscallRegs,
+    capture_all_syscalls: bool,
+) -> Option<PendingSyscall> {
     let number: u64 = regs.syscall_nr();
-    let syscall = crate::syscall::syscall_number_from_regs(number)?;
+    let syscall = if capture_all_syscalls {
+        crate::syscall::syscall_number_from_regs_all(number)?
+    } else {
+        crate::syscall::syscall_number_from_regs(number)?
+    };
     let family: Option<AddressFamily> = match syscall {
-        SyscallNumber::Socket => family_from_domain(regs.arg0()),
+        SyscallNumber::Socket | SyscallNumber::SocketPair => family_from_domain(regs.arg0()),
         SyscallNumber::Connect | SyscallNumber::Bind => family_from_sockaddr(pid, regs.arg1()),
         SyscallNumber::SendTo => family_from_sockaddr(pid, regs.arg4()),
         _ => None,
     };
     let socket_type: Option<u64> = match syscall {
-        SyscallNumber::Socket => Some(regs.arg1()),
+        SyscallNumber::Socket | SyscallNumber::SocketPair => Some(regs.arg1()),
         _ => None,
     };
     let sockaddr_addr: Option<u64> = match syscall {
-        SyscallNumber::Accept | SyscallNumber::GetSockName | SyscallNumber::GetPeerName => {
-            Some(regs.arg1())
-        }
+        SyscallNumber::Accept
+        | SyscallNumber::Accept4
+        | SyscallNumber::GetSockName
+        | SyscallNumber::GetPeerName => Some(regs.arg1()),
         SyscallNumber::RecvFrom => Some(regs.arg4()),
         _ => None,
     };
     let fs_info = capture_fs_entry(pid, regs);
+    let arg_suffix = match syscall {
+        SyscallNumber::Capability(name) | SyscallNumber::Syscall(name) => {
+            crate::restriction_args::capture_argument_suffix(pid, name, regs)
+        }
+        SyscallNumber::Socket | SyscallNumber::SocketPair => {
+            crate::restriction_args::capture_argument_suffix(pid, "socket", regs)
+        }
+        SyscallNumber::Connect | SyscallNumber::Bind => {
+            crate::endpoint::endpoint_suffix(pid, regs.arg1())
+        }
+        SyscallNumber::SendTo => crate::endpoint::endpoint_suffix(pid, regs.arg4()),
+        _ => String::new(),
+    };
     Some(PendingSyscall {
         syscall,
         family,
         socket_type,
         sockaddr_addr,
         fs_info,
+        arg_suffix,
+        socket_fd: crate::live_metadata::socket_fd_arg(syscall, regs.arg0()),
     })
 }
 
@@ -65,10 +89,11 @@ pub(super) fn capture_entry(pid: libc::pid_t, regs: &SyscallRegs) -> Option<Pend
 pub(super) fn handle_exit(
     pid: libc::pid_t,
     regs: &SyscallRegs,
-    pending: Option<PendingSyscall>,
-    events: &mut Vec<ObservedEvent>,
-) -> Option<PendingSyscall> {
+    index: usize,
+    state: &mut crate::tracee::TraceeState,
+) -> Option<ObservedEvent> {
     let retval: i64 = regs.retval();
+    let pending = state.pending.take();
     if let Some(pending) = pending {
         let family: Option<AddressFamily> = pending.family.or_else(|| {
             if retval < 0 {
@@ -81,9 +106,13 @@ pub(super) fn handle_exit(
         });
         let now_ms: i64 = now_unix_ms();
         let cgroup: Option<String> = read_tracee_cgroup(pid);
-        let index: usize = events.len();
-        let fs_ref = pending.fs_info.as_ref().map(|(p, w)| (p.as_str(), *w));
-        events.push(decode_syscall_indexed_fs(
+        let suffix =
+            crate::live_metadata::exit_suffix(pid, &pending, retval, cgroup.as_deref(), state);
+        let fs_ref = pending
+            .fs_info
+            .as_ref()
+            .map(|capture| (capture.path.as_str(), capture.is_write));
+        let event = decode_syscall_indexed_fs(
             pending.syscall,
             family,
             retval,
@@ -93,9 +122,36 @@ pub(super) fn handle_exit(
             cgroup,
             index,
             fs_ref,
-        ));
+        );
+        if suffix.is_empty() {
+            return Some(event);
+        }
+        return Some(crate::event_patch::with_appended_args(&event, &suffix));
     }
     None
+}
+
+/// Successful `exit` and `exit_group` have no syscall-exit stop. Only record
+/// their completion if the kernel actually reported a normal task exit.
+pub(super) fn terminal_event(
+    pid: libc::pid_t,
+    index: u32,
+    state: &mut crate::tracee::TraceeState,
+) -> Option<ObservedEvent> {
+    let syscall = state.pending.take()?.syscall;
+    if !matches!(syscall, SyscallNumber::Syscall("exit" | "exit_group")) {
+        return None;
+    }
+    Some(crate::decode::decode_syscall_indexed(
+        syscall,
+        None,
+        0,
+        now_unix_ms(),
+        Some(pid),
+        None,
+        None,
+        usize::try_from(index).unwrap_or(usize::MAX),
+    ))
 }
 
 /// Read the register file of a stopped traced child.
@@ -217,19 +273,19 @@ mod tests {
             raw.regs[1] = 0xdead_beef;
         }
         let regs = SyscallRegs::from_raw(raw);
-        let mut events = Vec::new();
-        let pending = Some(PendingSyscall {
+        let mut state = crate::tracee::TraceeState::new();
+        state.pending = Some(PendingSyscall {
             syscall: SyscallNumber::Accept,
             family: None,
             socket_type: None,
             sockaddr_addr: Some(0xdead_beef),
             fs_info: None,
+            arg_suffix: String::new(),
+            socket_fd: Some(4),
         });
 
-        let pending_after = handle_exit(1, &regs, pending, &mut events);
-        assert!(pending_after.is_none());
-        assert_eq!(events.len(), 1);
-        let event = events.first().expect("event exists");
+        let event = handle_exit(1, &regs, 0, &mut state).expect("event exists");
+        assert!(handle_exit(1, &regs, 1, &mut state).is_none());
         assert_eq!(event.address_family(), AddressFamily::Other("unknown"));
         assert_eq!(event.outcome(), sysdhardener_core::EventOutcome::Error);
     }

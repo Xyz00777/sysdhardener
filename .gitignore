@@ -18,3 +18,8 @@ target/
 
 # Local nix store references (per-developer, reproducible).
 result*
+
+# Test tooling artifacts.
+mutants.out/
+scripts/__pycache__/
+*.core

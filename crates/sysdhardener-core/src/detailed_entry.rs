@@ -1,5 +1,6 @@
 //! Detailed projection entry type.
 
+use crate::compatibility::SystemdCompatibility;
 use crate::evidence::EvidenceDomain;
 use crate::fixture::{AddressFamily, CoverageQuality};
 use crate::recommendation::{
@@ -35,7 +36,7 @@ pub struct DetailedEntry {
     pub(crate) recommended_families: Vec<AddressFamily>,
     pub(crate) not_observed_families: Vec<AddressFamily>,
     pub(crate) recommended_capabilities: Vec<crate::capability::LinuxCapability>,
-    pub(crate) host_supported: bool,
+    pub(crate) systemd_compatibility: SystemdCompatibility,
     pub(crate) evidence_domain: EvidenceDomain,
     pub(crate) evidence_sufficient: bool,
     pub(crate) recommended_value: Option<String>,
@@ -75,10 +76,10 @@ impl DetailedEntry {
     pub fn recommended_capabilities(&self) -> &[crate::capability::LinuxCapability] {
         &self.recommended_capabilities
     }
-    /// Whether the directive is supported by the host systemd version.
+    /// Tri-state compatibility with the host systemd version.
     #[must_use]
-    pub const fn host_supported(&self) -> bool {
-        self.host_supported
+    pub const fn systemd_compatibility(&self) -> SystemdCompatibility {
+        self.systemd_compatibility
     }
     /// The evidence domain that supports the directive.
     #[must_use]
@@ -175,6 +176,39 @@ impl DetailedEntry {
                     || bytes_equal(directive, b"AmbientCapabilities")
                 {
                     "Run the expected workload in a test unit and confirm required privileged operations still succeed."
+                } else if bytes_equal(directive, b"ProtectKernelModules")
+                    || bytes_equal(directive, b"ProtectKernelLogs")
+                    || bytes_equal(directive, b"ProtectClock")
+                    || bytes_equal(directive, b"ProtectHostname")
+                {
+                    "Run the expected workload in a test unit and confirm kernel, clock, log, and hostname operations still behave as required."
+                } else if bytes_equal(directive, b"PrivateTmp")
+                    || bytes_equal(directive, b"PrivateDevices")
+                    || bytes_equal(directive, b"ProtectKernelTunables")
+                    || bytes_equal(directive, b"ProtectProc")
+                    || bytes_equal(directive, b"ProcSubset")
+                    || bytes_equal(directive, b"ReadOnlyPaths")
+                    || bytes_equal(directive, b"UMask")
+                    || bytes_equal(directive, b"DeviceAllow")
+                    || bytes_equal(directive, b"DevicePolicy")
+                {
+                    "Run the expected workload in a test unit and confirm required paths, devices, /proc, /sys, and file creation modes still work."
+                } else if bytes_equal(directive, b"IPAddressAllow")
+                    || bytes_equal(directive, b"IPAddressDeny")
+                    || bytes_equal(directive, b"PrivateNetwork")
+                    || bytes_equal(directive, b"RestrictFileSystems")
+                {
+                    "Run the expected workload in a test unit and confirm required network endpoints and filesystem types remain accessible."
+                } else if bytes_equal(directive, b"RestrictNamespaces")
+                    || bytes_equal(directive, b"RestrictRealtime")
+                    || bytes_equal(directive, b"RestrictSUIDSGID")
+                    || bytes_equal(directive, b"LockPersonality")
+                    || bytes_equal(directive, b"MemoryDenyWriteExecute")
+                    || bytes_equal(directive, b"PrivateIPC")
+                    || bytes_equal(directive, b"RemoveIPC")
+                    || bytes_equal(directive, b"PrivateUsers")
+                {
+                    "Run the expected workload in a test unit and confirm namespace, scheduling, setuid/setgid, personality, executable-mapping, and IPC behavior still works."
                 } else {
                     "Run the expected workload in a test unit and confirm the candidate does not prevent required behavior."
                 }

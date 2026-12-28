@@ -1,3 +1,5 @@
+use crate::compatibility::SystemdCompatibility;
+
 #[allow(
     clippy::redundant_pub_crate,
     reason = "the sibling filesystem module calls this private serializer"
@@ -70,7 +72,7 @@ pub(crate) fn make_finding(
         recommended_families: Vec::new(),
         not_observed_families: Vec::new(),
         recommended_capabilities: Vec::new(),
-        host_supported: true,
+        systemd_compatibility: SystemdCompatibility::Supported,
         evidence_domain: crate::evidence::EvidenceDomain::Filesystem,
         evidence_sufficient: coverage == crate::fixture::CoverageQuality::Complete
             && !event_loss.has_loss(),

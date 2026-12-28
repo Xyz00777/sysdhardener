@@ -14,7 +14,7 @@
 
 use sysdhardener_core::{
     Capability, Report, RestrictAddressFamilies, aggregate_address_family_evidence,
-    parse_fixture_v1, recommend_restrict_address_families, serialize_report_v1,
+    parse_fixture_v1, recommend_restrict_address_families, serialize_report_v2,
 };
 
 const FINDING_SRC: &str = include_str!("../src/finding.rs");
@@ -93,7 +93,7 @@ fn real_report_json_keys_match_parsed_source_fields() {
     )
     .expect("candidate must surface");
     let bytes =
-        serialize_report_v1(&Report::with_findings(&[finding])).expect("report must serialize");
+        serialize_report_v2(&Report::with_findings(&[finding])).expect("report must serialize");
     let value: serde_json::Value = serde_json::from_slice(&bytes).expect("report must be JSON");
     let envelope = value.as_object().expect("envelope must be an object");
 
@@ -102,13 +102,25 @@ fn real_report_json_keys_match_parsed_source_fields() {
     assert_eq!(
         envelope_keys,
         vec![
+            "capture_kernel_version".to_owned(),
+            "capture_systemd_version".to_owned(),
+            "coverage".to_owned(),
+            "event_loss".to_owned(),
+            "evidence_sufficient".to_owned(),
+            "execution_context".to_owned(),
+            "expected_identity".to_owned(),
             "findings".to_owned(),
-            "host_systemd_version".to_owned(),
+            "identity_mismatch".to_owned(),
+            "identity_warning".to_owned(),
             "known_gaps".to_owned(),
             "observed_cgroups".to_owned(),
+            "privilege_transitions".to_owned(),
             "schema_version".to_owned(),
+            "target_identity".to_owned(),
+            "target_status".to_owned(),
+            "target_systemd_version".to_owned(),
         ],
-        "envelope keys must match ReportWireV1"
+        "envelope keys must match ReportWireV2"
     );
 
     let finding_obj = value
@@ -135,7 +147,11 @@ fn real_report_json_keys_match_parsed_source_fields() {
         .expect("event_loss object");
     assert_eq!(
         sorted(event_loss.keys().map(ToString::to_string).collect()),
-        vec!["dropped_events".to_owned(), "seen_events".to_owned()],
+        vec![
+            "dropped_events".to_owned(),
+            "seen_events".to_owned(),
+            "truncated".to_owned(),
+        ],
         "event_loss must carry exactly the EventLoss struct fields"
     );
 

@@ -1,8 +1,8 @@
-//! Report-envelope v1 round-trip and provenance/uncertainty preservation
+//! Report-envelope v2 round-trip and provenance/uncertainty preservation
 //! across the JSON file sink.
 //!
 //! Locked invariants:
-//! - the JSON file sink writes the report envelope v1 wire shape
+//! - the JSON file sink writes the report envelope v2 wire shape
 //!   exactly, never a wrapped/projected shape;
 //! - the round-trip preserves the full typed provenance surface
 //!   (source IDs, aggregate keys, compatibility risk, validation
@@ -11,7 +11,7 @@
 //!   unverified compatibility, coverage, event loss, contradiction
 //!   conditions) across a wire read;
 //! - unknown envelope versions are rejected at the boundary (already
-//!   locked by the `serialize_report_v1` invariant; this test
+//!   locked by the `serialize_report_v2` invariant; this test
 //!   verifies the sink consumes the same boundary).
 
 #![allow(

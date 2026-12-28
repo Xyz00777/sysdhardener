@@ -14,7 +14,7 @@
 
 use std::process::Command;
 
-use sysdhardener_observer::observe_pid;
+use sysdhardener_observer::{ObserveError, observe_pid};
 
 /// Path to the repeating-syscall target binary.
 fn target_binary() -> std::path::PathBuf {
@@ -33,7 +33,16 @@ fn attach_to_descendant_captures_its_syscalls() {
     std::thread::sleep(std::time::Duration::from_millis(300));
 
     let pid = i32::try_from(target.id()).expect("target pid fits in i32");
-    let events = observe_pid(pid).expect("attach to descendant must succeed");
+    let events = match observe_pid(pid) {
+        Ok(events) => events,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping descendant attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("attach to descendant must succeed: {error}"),
+    };
     let _ = target.wait();
 
     assert!(

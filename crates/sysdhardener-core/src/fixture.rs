@@ -8,13 +8,16 @@
 use serde::Serialize;
 
 use crate::error::Error;
-use crate::fixture_events::check_unique_event_ids;
-use crate::fixture_wire::{FixtureWireV1, map_serde_error};
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
 use crate::schema::SchemaVersion;
-use crate::source_id::SourceId;
-use crate::timestamp::{FixtureTimestamp, check_fixture_window};
+use crate::timestamp::FixtureTimestamp;
+
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "sibling modules call the parser through crate::fixture::parse_fixture"
+)]
+pub(crate) use crate::fixture_parse::parse_fixture;
 
 /// Address family observed for a single event. The wire tags are an
 /// explicitly closed set; unknown tags fail at the boundary with
@@ -49,6 +52,27 @@ impl AddressFamily {
             other => Err(Error::AddressFamilyUnknown(other.to_owned())),
         }
     }
+
+    pub(crate) fn from_wire_tag_v2(tag: &str) -> Result<Self, Error> {
+        match tag {
+            "capability" => Ok(Self::Other("capability")),
+            "fs" => Ok(Self::Other("fs")),
+            "syscall" => Ok(Self::Other("syscall")),
+            "unknown" => Ok(Self::Other("unknown")),
+            _ => Self::from_wire_tag(tag),
+        }
+    }
+
+    pub(crate) const fn wire_tag(self) -> &'static str {
+        match self {
+            Self::Unix => "unix",
+            Self::Inet => "inet",
+            Self::Inet6 => "inet6",
+            Self::Netlink => "netlink",
+            Self::Packet => "packet",
+            Self::Other(tag) => tag,
+        }
+    }
 }
 
 /// Event outcome observed for a single event.
@@ -76,6 +100,15 @@ impl EventOutcome {
             other => Err(Error::EventOutcomeUnknown(other.to_owned())),
         }
     }
+
+    pub(crate) const fn wire_tag(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Error => "error",
+            Self::Interrupted => "interrupted",
+            Self::Unknown => "unknown",
+        }
+    }
 }
 
 /// Quality of observation coverage for the fixture. The wire tags are
@@ -101,6 +134,14 @@ impl CoverageQuality {
             "degraded" => Ok(Self::Degraded),
             "unknown" => Ok(Self::Unknown),
             other => Err(Error::CoverageTagUnknown(other.to_owned())),
+        }
+    }
+
+    pub(crate) const fn wire_tag(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Degraded => "degraded",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -132,6 +173,20 @@ pub struct Fixture {
     pub(crate) coverage: CoverageQuality,
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
+    pub(crate) truncated: bool,
+    pub(crate) capture_architecture: Option<String>,
+    pub(crate) manager_bpf_framework: Option<bool>,
+    pub(crate) bpf_collection: Option<BpfCollection>,
+    pub(crate) capture_kernel_version: Option<String>,
+    pub(crate) capture_systemd_version: Option<u32>,
+    pub(crate) target_systemd_version: Option<u32>,
+    pub(crate) executable: Option<String>,
+    pub(crate) executable_version: Option<String>,
+    pub(crate) scenario: Option<String>,
+    pub(crate) duration_ms: Option<u64>,
+    pub(crate) windows: Vec<crate::fixture_provenance::WindowMetadata>,
+    pub(crate) merged_from: Vec<String>,
+    pub(crate) known_gaps: Vec<String>,
     pub(crate) events: Vec<ObservedEvent>,
 }
 
@@ -177,7 +232,7 @@ impl Fixture {
     }
 
     /// Number of events the observer reports were dropped.
-    /// The boundary guarantees `dropped_events() <= seen_events()`.
+    /// In v2, dropped records may outnumber retained events.
     #[must_use]
     pub const fn dropped_events(&self) -> u32 {
         self.dropped_events
@@ -190,55 +245,32 @@ impl Fixture {
     }
 }
 
-/// Parse a v1 fixture envelope from raw wire bytes.
-///
-/// # Errors
-/// See [`Error`] for the typed failure discriminants.
-pub fn parse_fixture_v1(bytes: &[u8]) -> Result<Fixture, Error> {
-    let wire: FixtureWireV1 = match serde_json::from_slice(bytes) {
-        Ok(w) => w,
-        Err(e) => return Err(map_serde_error(&e)),
-    };
-    let schema_version = SchemaVersion::new_fixture(wire.raw_schema_version)?;
-    check_fixture_window(wire.first_timestamp_unix_ms, wire.last_timestamp_unix_ms)?;
-    if wire.dropped_events > wire.seen_events {
-        return Err(Error::EventLossInconsistent {
-            seen: wire.seen_events,
-            dropped: wire.dropped_events,
-        });
-    }
-    if wire.events.len() != wire.seen_events as usize {
-        return Err(Error::EventCountMismatch {
-            declared: wire.seen_events,
-            actual: u32::try_from(wire.events.len()).unwrap_or(u32::MAX),
-        });
-    }
-    let coverage = CoverageQuality::from_wire_tag(&wire.coverage)?;
-    let mut events: Vec<ObservedEvent> = Vec::with_capacity(wire.events.len());
-    for (index, raw) in (0_u32..).zip(wire.events) {
-        if raw.event_id.is_empty() {
-            return Err(Error::EventIdEmpty { index });
-        }
-        events.push(ObservedEvent::new(
-            SourceId::parse(&raw.source_id)?,
-            raw.event_id,
-            FixtureTimestamp::from_raw_checked(raw.timestamp_unix_ms),
-            AddressFamily::from_wire_tag(&raw.address_family)?,
-            EventOutcome::from_wire_tag(&raw.outcome)?,
-            raw.args,
-        ));
+/// Transport counters for one eBPF window. Entry/exit records are separate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BpfCollection {
+    /// Capacity of the kernel ring in bytes.
+    pub ring_bytes: u32,
+    /// Frames consumed before decoding and pairing.
+    pub received_records: u64,
+    /// Failed kernel reservations, not a count of distinct syscalls.
+    pub kernel_dropped_records: u64,
+}
+
+impl Fixture {
+    /// Attach transport counters without allowing loss to be hidden on replay.
+    #[must_use]
+    pub fn with_bpf_collection(mut self, counters: BpfCollection) -> Self {
+        self.bpf_collection = Some(counters);
+        let lost = u32::try_from(counters.kernel_dropped_records).unwrap_or(u32::MAX);
+        self.dropped_events = self.dropped_events.max(lost);
+        self.truncated |= lost > 0;
+        self.coverage = CoverageQuality::Degraded;
+        self
     }
 
-    check_unique_event_ids(&events)?;
-
-    Ok(Fixture {
-        schema_version,
-        id: wire.fixture_id,
-        first_timestamp: FixtureTimestamp::from_raw_checked(wire.first_timestamp_unix_ms),
-        last_timestamp: FixtureTimestamp::from_raw_checked(wire.last_timestamp_unix_ms),
-        coverage,
-        seen_events: wire.seen_events,
-        dropped_events: wire.dropped_events,
-        events,
-    })
+    /// Single-window transport counters, not meaningful across merged captures.
+    #[must_use]
+    pub const fn bpf_collection(&self) -> Option<BpfCollection> {
+        self.bpf_collection
+    }
 }

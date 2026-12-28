@@ -35,6 +35,17 @@ fn observer_captures_filesystem_reads_and_writes() {
     let has_write_tmp = events
         .iter()
         .any(|e| e.args().contains("/tmp/sysdhardener-test-") && e.args().contains("write=true"));
+    assert!(
+        events
+            .iter()
+            .any(|e| e.args().contains("path=/etc/hosts") && e.args().contains("fstype=0x")),
+        "observer must capture filesystem-type metadata: {:?}",
+        events
+            .iter()
+            .filter(|e| e.args().contains("path=/etc/hosts"))
+            .map(sysdhardener_core::ObservedEvent::args)
+            .collect::<Vec<_>>()
+    );
     assert!(has_write_tmp, "observer must capture write to /tmp");
 
     let has_unlink = events.iter().any(|e| {
@@ -43,6 +54,23 @@ fn observer_captures_filesystem_reads_and_writes() {
             && e.args().contains("write=true")
     });
     assert!(has_unlink, "observer must capture unlink of temporary file");
+
+    let device_event = events
+        .iter()
+        .find(|e| e.args().contains("path=/dev/null"))
+        .expect("observer must capture /dev/null access");
+    assert!(
+        device_event.args().contains("dev_kind=char")
+            && device_event.args().contains("dev_major=1")
+            && device_event.args().contains("dev_minor=3"),
+        "observer must capture device identity metadata: {}",
+        device_event.args()
+    );
+    assert!(
+        device_event.args().contains("umask="),
+        "observer must capture process umask metadata: {}",
+        device_event.args()
+    );
 
     // Run through analysis engine
     let fixture = Fixture::from_events(events);
@@ -72,5 +100,13 @@ fn observer_captures_filesystem_reads_and_writes() {
     assert!(
         directives.contains(&"ProtectControlGroups"),
         "Must contain ProtectControlGroups"
+    );
+    assert!(
+        directives.contains(&"DevicePolicy"),
+        "Must contain DevicePolicy; findings: {directives:?}"
+    );
+    assert!(
+        directives.contains(&"DeviceAllow"),
+        "Must contain DeviceAllow; findings: {directives:?}"
     );
 }

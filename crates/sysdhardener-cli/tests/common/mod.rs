@@ -108,3 +108,9 @@ pub fn dir_entries(path: &Path) -> Vec<String> {
     names.sort();
     names
 }
+
+/// Whether a CLI invocation failed because the host restricts attaching to a
+/// non-descendant process (for example a hosted runner's ptrace policy).
+pub fn is_ptrace_permission_denied(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr).contains("ptrace permission denied during PTRACE_SEIZE")
+}

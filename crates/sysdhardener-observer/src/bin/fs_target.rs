@@ -11,6 +11,12 @@ fn main() {
         let _ = file.read(&mut buf);
     }
 
+    // Read a real character device so the observer captures device identity.
+    if let Ok(mut devnull) = File::open("/dev/null") {
+        let mut buf = [0u8; 1];
+        let _ = devnull.read(&mut buf);
+    }
+
     // Write access to /tmp
     let tmp_path = format!("/tmp/sysdhardener-test-{}.tmp", std::process::id());
     if let Ok(mut file) = File::create(&tmp_path) {

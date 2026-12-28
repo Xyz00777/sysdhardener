@@ -20,22 +20,19 @@ use common::{binary_path, unique_tempdir};
 /// crate; the workspace target dir is shared, so the path is
 /// `target/debug/syscall_target` relative to the workspace root.
 fn target_binary() -> std::path::PathBuf {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.pop();
-    path.pop();
-    path.push("target");
-    path.push("debug");
-    path.push("syscall_target");
-    path
+    binary_path().with_file_name("syscall_target")
 }
 
 #[test]
-fn observe_writes_findings_and_withholds_incomplete_hardening_conf() {
+fn observe_writes_findings_and_report_only_default_has_no_config() {
     let dir = unique_tempdir("observe");
+    let fixture_path = dir.path().join("capture.json");
     let output = Command::new(binary_path())
         .arg("observe")
         .arg("--output-dir")
         .arg(dir.path())
+        .arg("--capture-fixture")
+        .arg(&fixture_path)
         .arg(target_binary())
         .output()
         .expect("observe runs");
@@ -48,8 +45,8 @@ fn observe_writes_findings_and_withholds_incomplete_hardening_conf() {
     let hardening = dir.path().join("hardening.conf");
     assert!(findings.is_file(), "findings.txt must exist: {findings:?}");
     assert!(
-        hardening.is_file(),
-        "hardening.conf must exist: {hardening:?}"
+        !hardening.exists(),
+        "report-only default must not write hardening.conf: {hardening:?}"
     );
     let findings_text = std::fs::read_to_string(&findings).expect("findings.txt readable");
     assert!(
@@ -60,28 +57,28 @@ fn observe_writes_findings_and_withholds_incomplete_hardening_conf() {
         findings_text.contains("SRC-12"),
         "findings.txt must carry the observer source ID, got: {findings_text}"
     );
+    let fixture = sysdhardener_core::parse_fixture_v2(
+        &std::fs::read(fixture_path).expect("fixture readable"),
+    )
+    .expect("fixture JSON");
+    assert_eq!(fixture.capture_architecture(), Some(std::env::consts::ARCH));
     assert!(
-        findings_text.contains("known_gaps: [getpeername, setpriority]"),
-        "findings.txt must contain known_gaps even without --show-pids, got: {findings_text}"
+        fixture
+            .executable_version()
+            .is_some_and(|v| v.starts_with("stat-v1:"))
     );
+    let captured = |name| fixture.events().iter().any(|e| e.syscall() == Some(name));
+    assert!(captured("close"));
     assert!(
-        findings_text.contains("evidence_sufficient: false"),
-        "findings.txt must record the withheld sufficiency, got: {findings_text}"
+        !captured("setpriority"),
+        "probe events leaked into workload"
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("actionable configuration withheld"),
-        "stderr must explain the refusal, got: {stderr}"
-    );
-    let conf_text = std::fs::read_to_string(&hardening).expect("hardening.conf readable");
-    assert!(
-        conf_text.contains("# WARNING:"),
-        "hardening.conf must open with the concise warning, got: {conf_text}"
-    );
-    assert!(
-        !conf_text.contains("RestrictAddressFamilies="),
-        "incomplete live evidence must withhold settings, got: {conf_text}"
-    );
+    let gaps = fixture.known_gaps();
+    if gaps.is_empty() {
+        assert!(!findings_text.contains("known_gaps: ["));
+    } else {
+        assert!(findings_text.contains(&format!("known_gaps: [{}]", gaps.join(", "))));
+    }
 }
 
 #[test]
@@ -96,48 +93,79 @@ fn observe_compute_target_without_network_or_capabilities_succeeds_with_no_findi
         .expect("observe runs");
     assert!(
         output.status.success(),
-        "observe must exit 0 on pure compute target; stderr: {}",
+        "observe must exit 0 on a successful compute target; stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     let findings = dir.path().join("findings.txt");
-    let hardening = dir.path().join("hardening.conf");
     assert!(findings.is_file());
-    assert!(hardening.is_file());
+    assert!(
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
+    );
     let findings_text = std::fs::read_to_string(&findings).expect("read findings");
     assert!(
         !findings_text.contains("RestrictAddressFamilies"),
         "findings.txt must not contain RestrictAddressFamilies for non-network target"
     );
-    let conf_text = std::fs::read_to_string(&hardening).expect("read hardening");
-    assert!(
-        conf_text.contains("# WARNING:"),
-        "hardening.conf must contain warning line, got: {conf_text}"
-    );
-    assert!(
-        !conf_text.contains("RestrictAddressFamilies="),
-        "hardening.conf must not recommend RestrictAddressFamilies for pure compute target"
-    );
 }
 
 #[test]
-fn observe_reports_nonzero_target_status_but_keeps_analysis_success_exit() {
+fn observe_reports_nonzero_target_status_as_inconclusive_exit_six() {
     let dir = unique_tempdir("observe-nonzero-target");
+    let fixture = dir.path().join("capture.json");
     let output = Command::new(binary_path())
         .arg("observe")
         .arg("--output-dir")
         .arg(dir.path())
+        .arg("--capture-fixture")
+        .arg(&fixture)
         .arg("sh")
         .arg("-c")
         .arg("exit 23")
         .output()
         .expect("observe runs");
 
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.status.code(), Some(6));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("target_exit_code=23"), "stderr: {stderr}");
     assert!(stderr.contains("captured_events="), "stderr: {stderr}");
+    assert!(stderr.contains("inconclusive"), "stderr: {stderr}");
+    let capture = sysdhardener_core::parse_fixture_v2(&std::fs::read(fixture).expect("fixture"))
+        .expect("fixture JSON");
+    assert_eq!(
+        capture.coverage(),
+        sysdhardener_core::CoverageQuality::Degraded
+    );
+    let gaps = capture.known_gaps();
+    assert!(gaps.iter().any(|gap| gap == "target_unsuccessful"));
+    assert!(gaps.iter().any(|gap| gap == "inconclusive"));
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(!dir.path().join("hardening.conf").exists());
+}
+
+#[test]
+fn require_actionable_turns_insufficient_live_evidence_into_exit_six() {
+    let dir = unique_tempdir("observe-strict-refusal");
+    let normal = Command::new(binary_path())
+        .arg("observe")
+        .arg("--output-dir")
+        .arg(dir.path())
+        .arg("true")
+        .output()
+        .expect("normal observe runs");
+    assert!(normal.status.success());
+    let strict = Command::new(binary_path())
+        .arg("observe")
+        .arg("--output-dir")
+        .arg(dir.path())
+        .arg("--require-actionable")
+        .args(["--max-events", "1"])
+        .arg("true")
+        .output()
+        .expect("strict observe runs");
+    assert_eq!(strict.status.code(), Some(6));
+    assert!(dir.path().join("findings.txt").is_file());
+    assert!(String::from_utf8_lossy(&strict.stderr).contains("inconclusive"));
 }
 
 #[test]
@@ -165,7 +193,7 @@ fn observe_with_json_writes_report_envelope() {
         value
             .get("schema_version")
             .and_then(serde_json::Value::as_i64),
-        Some(1)
+        Some(2)
     );
     let findings = value
         .get("findings")
@@ -199,23 +227,18 @@ fn observe_forwards_sigterm_on_stop_and_writes_output() {
     let status = child
         .wait()
         .expect("observer must exit after forwarding SIGTERM");
-    assert!(
-        status.success(),
-        "observer must exit cleanly after SIGTERM, got {status:?}"
+    assert_eq!(
+        status.code(),
+        Some(6),
+        "signaled target observation must be inconclusive, got {status:?}"
     );
     assert!(
-        dir.path().join("hardening.conf").is_file(),
-        "the recommendation must be written after the stop"
-    );
-    let conf_text = std::fs::read_to_string(dir.path().join("hardening.conf"))
-        .expect("hardening.conf readable");
-    assert!(
-        conf_text.contains("# WARNING:"),
-        "hardening.conf must contain the warning line, got: {conf_text}"
+        dir.path().join("findings.txt").is_file(),
+        "the detailed report must be written after the stop"
     );
     assert!(
-        !conf_text.contains("RestrictAddressFamilies="),
-        "incomplete live evidence must withhold settings, got: {conf_text}"
+        !dir.path().join("hardening.conf").exists(),
+        "report-only default must not write hardening.conf"
     );
 }
 
@@ -241,17 +264,11 @@ fn observe_passes_target_flags_without_intercepting_them() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(dir.path().join("findings.txt").is_file());
-    assert!(dir.path().join("hardening.conf").is_file());
+    assert!(!dir.path().join("hardening.conf").exists());
 }
 
 /// Path to the sleepy target binary: the long-running service that
 /// must be terminated via signal forwarding.
 fn sleepy_target_binary() -> std::path::PathBuf {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.pop();
-    path.pop();
-    path.push("target");
-    path.push("debug");
-    path.push("sleepy_target");
-    path
+    binary_path().with_file_name("sleepy_target")
 }

@@ -1,11 +1,11 @@
 [package]
 name = "sysdhardener-cli"
-version = "0.3.1"
+version = "0.13.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "CLI binary for sysdhardener; exposes the deterministic fixture-only analyze-fixture command and maps typed outcomes to process exit codes."
+description = "CLI binary for sysdhardener; observes, captures, merges, and analyzes syscall evidence for provisional systemd hardening recommendations."
 
 [[bin]]
 name = "sysdhardener"
@@ -18,13 +18,16 @@ workspace = true
 sysdhardener-core = { path = "../sysdhardener-core", version = "0.1.0" }
 sysdhardener-observer = { path = "../sysdhardener-observer", version = "0.1.0" }
 clap = { workspace = true }
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [features]
-# The eBPF observation mode (`bpf-observe`): pulls in the aya-based
-# loader. Off by default so the default binary stays lean (no aya
-# dependency); enabled with `--features bpf-observe`.
+# Include the loader by default. Runtime prerequisites are probed separately.
+default = ["bpf-observe"]
 bpf-observe = ["dep:sysdhardener-bpf-loader"]
 
 [dependencies.sysdhardener-bpf-loader]
@@ -36,7 +39,7 @@ optional = true
 assert_cmd = { workspace = true }
 predicates = { workspace = true }
 # Test-only fixtures: unique process-private tempdirs, and direct
-# JSON inspection of the report envelope v1. The library already
+# JSON inspection of the report envelope v2. The library already
 # pulls serde_json in; the CLI only needs it for the test file.
 tempfile = { version = "3", default-features = false }
 serde_json = { workspace = true }

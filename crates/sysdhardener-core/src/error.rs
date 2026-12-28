@@ -19,10 +19,10 @@ use crate::source_id::SourceId;
 ///
 /// Kept as a `const` so the value is the single source of truth for
 /// both the [`Error::SchemaUnknown`] discriminant and the parser guard.
-pub const SUPPORTED_FIXTURE_SCHEMA: &[u32] = &[1];
+pub const SUPPORTED_FIXTURE_SCHEMA: &[u32] = &[1, 2];
 /// The set of report schema versions this build of the library currently
 /// accepts.
-pub const SUPPORTED_REPORT_SCHEMA: &[u32] = &[1];
+pub const SUPPORTED_REPORT_SCHEMA: &[u32] = &[2];
 
 /// Typed library error variants.
 ///
@@ -73,6 +73,36 @@ pub enum Error {
     /// A fixture's `coverage` tag is outside the typed set.
     #[error("unknown coverage tag {0:?}")]
     CoverageTagUnknown(String),
+
+    /// A live address-family tag cannot be represented in fixture v2.
+    #[error("address_family tag {0:?} cannot be represented in fixture v2")]
+    FixtureOtherFamilyUnsupported(String),
+
+    /// No fixtures were supplied to a merge operation.
+    #[error("cannot merge an empty fixture set")]
+    MergeEmpty,
+
+    /// Fixtures with unrelated executable/version provenance were supplied
+    /// to a merge operation.
+    #[error("cannot merge unrelated {field}: {left:?} vs {right:?}")]
+    MergeUnrelatedProvenance {
+        /// Provenance field that differs.
+        field: &'static str,
+        /// First value.
+        left: String,
+        /// Conflicting value.
+        right: String,
+    },
+
+    /// Fixtures from different schema generations were supplied to a
+    /// merge operation.
+    #[error("cannot merge fixture schema versions {left} and {right}")]
+    MergeSchemaIncompatible {
+        /// The first schema version.
+        left: u32,
+        /// The conflicting schema version.
+        right: u32,
+    },
 
     /// A required fixture field was absent or had the wrong type.
     #[error("required fixture field {field:?} is missing")]
@@ -136,6 +166,17 @@ pub enum Error {
         /// The index of the event with the empty `event_id`.
         index: u32,
     },
+
+    /// Structured syscall metadata was empty or contained whitespace.
+    #[error("fixture event at index {index} carries malformed syscall metadata")]
+    SyscallMetadataMalformed {
+        /// The index of the malformed event.
+        index: u32,
+    },
+
+    /// Offline candidate comparison failed or found an observed conflict.
+    #[error("candidate validation: {0}")]
+    CandidateValidation(String),
 
     /// The fixture could not be loaded from the filesystem. Carries
     /// a stable, redacted path description (no host paths leak in
@@ -264,12 +305,17 @@ pub enum SinkWriteFailure {
         /// The underlying `std::io::Error` `Display` text.
         io: String,
     },
-    /// The destination path is a symbolic link. The sink opens the
-    /// destination with `O_NOFOLLOW` so a pre-placed symlink in an
-    /// attacker-writable directory cannot redirect the write (the
-    /// tool is expected to run as root, where symlink-following
+    /// The destination path is a symbolic link. The sink refuses to
+    /// replace a symlink so a pre-placed link cannot redirect the write
+    /// (the tool is expected to run as root, where symlink-following
     /// writes would clobber an arbitrary host path).
     Symlink {
+        /// The underlying `std::io::Error` `Display` text.
+        io: String,
+    },
+    /// The synced temporary artifact could not be renamed over the
+    /// destination. The previous destination remains intact.
+    Rename {
         /// The underlying `std::io::Error` `Display` text.
         io: String,
     },
@@ -287,6 +333,7 @@ impl fmt::Display for SinkWriteFailure {
             Self::Symlink { io } => {
                 write!(formatter, "destination is a symbolic link: {io}")
             }
+            Self::Rename { io } => write!(formatter, "rename failed: {io}"),
         }
     }
 }

@@ -1,0 +1,98 @@
+name: Kernel
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ebpf:
+    name: nightly-ebpf-build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build eBPF object
+        run: nix develop --command bash scripts/build-ebpf.sh
+
+      - name: Build loader with bpf-observe
+        run: nix develop --command cargo build --locked --release -p sysdhardener-cli --features bpf-observe
+
+      - name: Loader/object compatibility
+        run: nix develop --command cargo test --locked -p sysdhardener-bpf-loader --test loader_accepts_shipped_object -- --nocapture
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sysdhardener-ebpf
+          path: crates/sysdhardener-ebpf/target/bpfel-unknown-none/release/sysdhardener-ebpf
+          if-no-files-found: error
+
+  soak:
+    name: large-fixture-soak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.87.0
+
+      - name: Build release CLI
+        run: cargo build --locked --release -p sysdhardener-cli --bin sysdhardener
+
+      - name: Large-fixture deterministic soak
+        run: >-
+          python3 scripts/soak-large-fixture.py
+          --binary target/release/sysdhardener
+          --events 1000000
+          --iterations 2
+          --max-seconds 60
+          --max-rss-mb 1024
+
+  mutants:
+    name: mutation-testing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.87.0
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Parser and evidence-gate mutation testing
+        env:
+          MUTANTS_TIMEOUT: "90"
+        run: |
+          set -euo pipefail
+          nix develop --command bash scripts/run-with-rustup-1.87.sh bash scripts/check-mutants.sh
+
+  fuzz:
+    name: bounded-fuzz-smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Bounded parser, decoder, policy, baseline, and report fuzz
+        env:
+          FUZZ_SECONDS: "30"
+        run: bash scripts/fuzz-smoke.sh

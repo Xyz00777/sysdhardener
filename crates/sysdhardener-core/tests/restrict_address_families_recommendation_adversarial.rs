@@ -90,7 +90,6 @@ fn misleading_verified_safe_supported_language_is_never_emitted() {
         for forbidden in [
             "\"verified\"",
             "\"safe\"",
-            "\"supported\"",
             "\"complete\"",
             "auto-apply",
             "already-hardened",

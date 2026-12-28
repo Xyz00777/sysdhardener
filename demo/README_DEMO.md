@@ -322,20 +322,27 @@ When running the demo in the Ubuntu cloud image, boot the writable overlay. Crea
 - Download the official cloud image `ubuntu-26.04-server-cloudimg-amd64.img`.
 - Install `cloud-image-utils` (which provides `cloud-localds`) and `qemu-system-x86_64`.
 
-From the directory containing the downloaded image and `demo/`:
+From the repository root:
 
 ```bash
+KEY=/tmp/sysdhardener-demo-key
+SEED=/tmp/sysdhardener-demo-seed.iso
+CONFIG=/tmp/sysdhardener-demo-cloud-init.yaml
+
+ssh-keygen -t ed25519 -f "$KEY" -N '' -C sysdhardener-demo
+sed "s|__SSH_AUTHORIZED_KEY__|$(cat "$KEY.pub")|" demo/cloud-init.yaml > "$CONFIG"
+
 qemu-img create -f qcow2 -F qcow2 \
   -b ubuntu-26.04-server-cloudimg-amd64.img ubuntu-26.04.qcow2 30G
 
-cloud-localds seed.iso demo/cloud-init.yaml
+cloud-localds "$SEED" "$CONFIG"
 
 qemu-system-x86_64 \
   -enable-kvm -machine q35 -cpu host \
   -smp 4 -m 4096 \
   -drive file=ubuntu-26.04.qcow2,format=qcow2 \
-  -drive file=seed.iso,media=cdrom,readonly=on \
+  -drive file="$SEED",media=cdrom,readonly=on \
   -nic user,model=virtio-net-pci,hostfwd=tcp::2222-:22,hostfwd=tcp::8080-:8080
 ```
 
-Log in through SSH with `ssh -p 2222 root@127.0.0.1` and the password `sysdhardener`, copy or clone this repository into `/opt/sysdhardener` (placing the service in a standard directory outside `/root` allows `sysdhardener` to safely recommend `ProtectHome=yes` without breaking data access), run `./demo/setup_demo.sh`, and install the generated service files using Step 5 above. The dashboard is then available on the host at `http://127.0.0.1:8080`.
+Log in with the generated key: `ssh -i /tmp/sysdhardener-demo-key -p 2222 demo@127.0.0.1`. Password and direct root SSH are disabled by `demo/cloud-init.yaml`. Copy or clone this repository into `/opt/sysdhardener` (placing the service in a standard directory outside `/root` allows `sysdhardener` to safely recommend `ProtectHome=yes` without breaking data access), run `./demo/setup_demo.sh`, and install the generated service files using Step 5 above. The dashboard is then available on the host at `http://127.0.0.1:8080`.

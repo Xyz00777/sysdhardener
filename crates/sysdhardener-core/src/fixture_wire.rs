@@ -12,11 +12,11 @@
     reason = "pub(crate) markers document the wire-DTO module's crate-local intent"
 )]
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct FixtureWireV1 {
     #[serde(rename = "schema_version")]
     pub(crate) raw_schema_version: u32,
@@ -26,10 +26,53 @@ pub(crate) struct FixtureWireV1 {
     pub(crate) coverage: String,
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
+    #[serde(default)]
+    pub(crate) truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_architecture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) manager_bpf_framework: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bpf_collection: Option<crate::BpfCollection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_kernel_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_systemd_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target_systemd_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scenario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) windows: Vec<WindowWireV1>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) merged_from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) known_gaps: Vec<String>,
     pub(crate) events: Vec<EventWireV1>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) struct WindowWireV1 {
+    pub(crate) fixture_id: String,
+    pub(crate) first_timestamp_unix_ms: i64,
+    pub(crate) last_timestamp_unix_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scenario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) executable_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct EventWireV1 {
     pub(crate) source_id: String,
     pub(crate) event_id: String,
@@ -37,6 +80,22 @@ pub(crate) struct EventWireV1 {
     pub(crate) address_family: String,
     pub(crate) outcome: String,
     pub(crate) args: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pid: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cgroup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) syscall: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) args_unknown: bool,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if predicates take a reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Map a `serde_json` error to a typed boundary [`Error`].

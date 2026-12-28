@@ -114,16 +114,18 @@ Before opening a pull request or submitting changes, run the local CI verificati
 ./scripts/ci.sh
 ```
 
-This script verifies all 7 project gates in sequence:
+This script verifies all 9 project gates in sequence:
 1. `cargo fmt --check` (code formatting)
-2. `cargo clippy --all-targets -- -D warnings` (strict lints)
-3. `cargo test --all-targets` (test suite execution)
+2. `cargo clippy --workspace --all-targets --all-features -- -D warnings` (strict lints)
+3. `cargo test --workspace --all-features` (test suite execution)
 4. `scripts/check-source-size.sh` (250 pure-LOC ceiling)
 5. `scripts/check-nix-single-source.sh` (Nix dependency single source)
 6. `cargo deny check` (security advisories, licenses, and banned crates)
-7. `scripts/check-ci-single-source.sh` (GitHub Actions workflow consistency)
+7. `scripts/check-secrets.sh` (secret/credential scan)
+8. `scripts/check-ci-single-source.sh` (GitHub Actions workflow consistency)
+9. `scripts/check-script-lint.sh` (bash, shellcheck, Python compileall/ruff, actionlint)
 
-If all 7 gates pass, your contribution is ready for review!
+If all 9 gates pass, your contribution is ready for review!
 
 ### Pre-push release guard
 
@@ -162,4 +164,4 @@ Keep commit messages concise, technical, and focused on the *what* and *why*.
 
 Every pull request merged to `main` must raise the `version` in `crates/sysdhardener-cli/Cargo.toml` above the version on the base branch and add a non-empty matching `## [MAJOR.MINOR.PATCH]` section to [`CHANGELOG.md`](CHANGELOG.md). The required `release-metadata` check enforces both requirements. Use stable `MAJOR.MINOR.PATCH` versions.
 
-When a version bump reaches `main`, GitHub Actions builds and smoke-tests the `x86_64-unknown-linux-gnu` executable, then publishes it with the matching changelog notes and a SHA-256 checksum. Configure branch protection to require the `release-metadata` check and require pull request branches to be up to date with `main` (or use a merge queue), so concurrent pull requests cannot merge against a stale version baseline.
+When a version bump reaches `main`, the release workflow runs CI on that commit before packaging and qualifying three Linux targets. See the [release runbook](RELEASING.md) for rehearsal, signing, environment approvals and recovery. Update package recipe versions alongside the CLI. Require `release-metadata` and up-to-date branches in branch protection so concurrent changes cannot merge against a stale version baseline.

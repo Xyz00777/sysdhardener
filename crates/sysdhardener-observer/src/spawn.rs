@@ -10,6 +10,8 @@ use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::process::Command;
 
+use sysdhardener_core::ProcessIdentity;
+
 use crate::capture::ObserveError;
 
 fn build_child_env(command: &Command) -> Result<Option<Vec<CString>>, ObserveError> {
@@ -37,7 +39,10 @@ fn build_child_env(command: &Command) -> Result<Option<Vec<CString>>, ObserveErr
 }
 
 /// Fork the tracee under `PTRACE_TRACEME` and exec the target.
-pub(super) fn spawn_tracee(command: &Command) -> Result<libc::pid_t, ObserveError> {
+pub(super) fn spawn_tracee(
+    command: &Command,
+    identity_change: Option<&ProcessIdentity>,
+) -> Result<libc::pid_t, ObserveError> {
     let program: CString = CString::new(command.get_program().as_bytes())
         .map_err(|_| ObserveError::Spawn("program path contains NUL".to_owned()))?;
     let arg_strings: Vec<CString> = command
@@ -59,6 +64,15 @@ pub(super) fn spawn_tracee(command: &Command) -> Result<libc::pid_t, ObserveErro
     let mut argv: Vec<*const libc::c_char> = arg_strings.iter().map(|a| a.as_ptr()).collect();
     argv.insert(0, program.as_ptr());
     argv.push(std::ptr::null());
+    let target_groups: Vec<libc::gid_t> = identity_change
+        .map(|identity| {
+            identity
+                .groups()
+                .iter()
+                .map(|gid| libc::gid_t::from(*gid))
+                .collect()
+        })
+        .unwrap_or_default();
 
     // SAFETY: the child calls PTRACE_TRACEME before exec, so the
     // parent's ptrace calls target a child it owns. The child then
@@ -76,6 +90,19 @@ pub(super) fn spawn_tracee(command: &Command) -> Result<libc::pid_t, ObserveErro
             if let Some(ref dir) = cwd {
                 if libc::chdir(dir.as_ptr()) != 0 {
                     libc::_exit(127);
+                }
+            }
+            if let Some(identity) = identity_change {
+                let groups_ptr: *const libc::gid_t = if target_groups.is_empty() {
+                    std::ptr::null()
+                } else {
+                    target_groups.as_ptr()
+                };
+                if libc::setgroups(target_groups.len(), groups_ptr) != 0
+                    || libc::setgid(libc::gid_t::from(identity.gid())) != 0
+                    || libc::setuid(libc::uid_t::from(identity.uid())) != 0
+                {
+                    libc::_exit(126);
                 }
             }
             if libc::ptrace(

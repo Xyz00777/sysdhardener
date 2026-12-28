@@ -12,7 +12,6 @@
 //! The candidate is provisional, exactly like the address-family
 //! candidate: absence of observed use is not proof of non-need.
 
-use crate::observed_event::ObservedEvent;
 use crate::source_id::SourceId;
 
 /// A Linux capability (the closed set of 41, SRC-13).
@@ -173,7 +172,7 @@ pub fn syscall_to_capabilities(syscall: &str) -> &'static [LinuxCapability] {
         "vhangup" => &[LinuxCapability::SysTtyConfig],
         "bind" => &[LinuxCapability::NetBindService],
         "setsockopt" => &[LinuxCapability::NetAdmin, LinuxCapability::NetBroadcast],
-        "socket" => &[LinuxCapability::NetRaw, LinuxCapability::NetAdmin],
+        "socket" => &[LinuxCapability::NetRaw],
         "mlock" | "mlockall" | "mlock2" | "mmap" => &[LinuxCapability::IpcLock],
         "shmctl" | "semctl" | "msgctl" => &[LinuxCapability::IpcOwner],
         "init_module" | "finit_module" | "delete_module" => &[LinuxCapability::SysModule],
@@ -276,72 +275,6 @@ pub fn syscall_to_inherent_capabilities(syscall: &str) -> &'static [LinuxCapabil
     }
 }
 
-fn collect_capabilities<F>(events: &[ObservedEvent], map_fn: F) -> Vec<LinuxCapability>
-where
-    F: Fn(&str) -> &'static [LinuxCapability],
-{
-    let mut caps: Vec<LinuxCapability> = Vec::new();
-    for event in events {
-        if event.outcome() == crate::fixture::EventOutcome::Error
-            || event.outcome() == crate::fixture::EventOutcome::Interrupted
-        {
-            continue;
-        }
-        if event.address_family() == crate::fixture::AddressFamily::Other("capability") {
-            let syscall = event.args().split(' ').next().unwrap_or("");
-            for cap in map_fn(syscall) {
-                if !caps.contains(cap) {
-                    caps.push(*cap);
-                }
-            }
-        } else if event.address_family() == crate::fixture::AddressFamily::Packet
-            || (event.args().starts_with("socket") && event.args().contains("type=raw"))
-        {
-            for cap in [LinuxCapability::NetRaw, LinuxCapability::NetAdmin] {
-                if !caps.contains(&cap) {
-                    caps.push(cap);
-                }
-            }
-        }
-    }
-    caps.sort_unstable();
-    caps
-}
-
-/// The capabilities with at least one observed *successful* use of a
-/// gated syscall. Capabilities not in this set are candidates for
-/// `CapabilityBoundingSet=~CAP_X`.
-#[must_use]
-pub fn successfully_used_capabilities(events: &[ObservedEvent]) -> Vec<LinuxCapability> {
-    collect_capabilities(events, syscall_to_capabilities)
-}
-
-/// The provisional `CapabilityBoundingSet=` candidate: the
-/// capabilities with no observed successful use, in canonical order.
-///
-/// Absence of use is not proof of non-need — the candidate is
-/// provisional, exactly like the address-family candidate.
-#[must_use]
-pub fn recommend_capability_bounding_set(events: &[ObservedEvent]) -> Vec<LinuxCapability> {
-    let used = successfully_used_capabilities(events);
-    ALL_CAPABILITIES
-        .iter()
-        .copied()
-        .filter(|cap| !used.contains(cap))
-        .collect()
-}
-
-/// The `AmbientCapabilities=` candidate: capabilities the service
-/// provably required to perform inherently privileged operations.
-///
-/// Unlike the bounding set (which drops capabilities with no
-/// observed interaction), the ambient grant list only re-grants
-/// capabilities whose gated operations cannot succeed unprivileged.
-#[must_use]
-pub fn recommend_ambient_capabilities(events: &[ObservedEvent]) -> Vec<LinuxCapability> {
-    collect_capabilities(events, syscall_to_inherent_capabilities)
-}
-
 /// The canonical directive name for the ambient-capability candidate.
 pub const AMBIENT_CAPABILITIES_DIRECTIVE: &str = "AmbientCapabilities";
 
@@ -352,13 +285,3 @@ pub const CAPABILITY_SOURCE_ID: SourceId = SourceId::from_static("SRC-12");
 
 /// The canonical directive name for the capability candidate.
 pub const CAPABILITY_DIRECTIVE: &str = "CapabilityBoundingSet";
-
-/// Returns true if the observed event represents capability evidence:
-/// either a capability-gated syscall (`Other("capability")`), packet socket, or a raw socket creation.
-#[must_use]
-pub fn is_capability_event(event: &ObservedEvent) -> bool {
-    event.address_family() == crate::fixture::AddressFamily::Packet
-        || (event.args().starts_with("socket") && event.args().contains("type=raw"))
-        || (event.address_family() == crate::fixture::AddressFamily::Other("capability")
-            && !syscall_to_capabilities(event.args().split(' ').next().unwrap_or("")).is_empty())
-}

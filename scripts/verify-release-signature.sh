@@ -15,10 +15,17 @@ if [[ ${1:-} == --self-test ]]; then
   export COSIGN_PASSWORD=self-test-password
   "$COSIGN_BIN" generate-key-pair --output-key-prefix "$tmp/key" >/dev/null 2>&1
   printf 'sysdhardener release self-test\n' > "$tmp/blob"
-  "$COSIGN_BIN" sign-blob --yes --key "$tmp/key.key" --bundle "$tmp/blob.bundle" "$tmp/blob" >/dev/null 2>&1
-  "$COSIGN_BIN" verify-blob --key "$tmp/key.pub" --bundle "$tmp/blob.bundle" "$tmp/blob" >/dev/null 2>&1
+  # Never submit the ephemeral test signature to a public transparency log.
+  # These flags are confined to this local test, not release verification.
+  local_sign=(--tlog-upload=false)
+  if "$COSIGN_BIN" sign-blob --help | grep -F -- '--use-signing-config' >/dev/null; then
+    local_sign+=(--use-signing-config=false)
+  fi
+  "$COSIGN_BIN" sign-blob --yes "${local_sign[@]}" --key "$tmp/key.key" --bundle "$tmp/blob.bundle" "$tmp/blob"
+  verify_test=("$COSIGN_BIN" verify-blob --insecure-ignore-tlog --key "$tmp/key.pub" --bundle "$tmp/blob.bundle")
+  "${verify_test[@]}" "$tmp/blob"
   printf 'tampered\n' > "$tmp/blob"
-  if "$COSIGN_BIN" verify-blob --key "$tmp/key.pub" --bundle "$tmp/blob.bundle" "$tmp/blob" >/dev/null 2>&1; then
+  if "${verify_test[@]}" "$tmp/blob" >/dev/null 2>&1; then
     echo "SIGNATURE SELF-TEST FAIL: tampered file accepted" >&2
     exit 1
   fi

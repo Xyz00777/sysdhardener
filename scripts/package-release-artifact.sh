@@ -3,6 +3,8 @@
 #
 # Build a deterministic release archive + checksum + SBOM for one target.
 set -euo pipefail
+export LC_ALL=C
+umask 022
 binary=""; ebpf=""; target=""; out_arg=""; asset_binary=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -38,15 +40,16 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$out"
-cp "$binary" "$stage/sysdhardener"
-cp "$ebpf" "$stage/sysdhardener-ebpf"
-cp "$repo_root/README.md" "$repo_root/LICENSE" "$stage/"
+install -m 0755 "$binary" "$stage/sysdhardener"
+install -m 0644 "$ebpf" "$stage/sysdhardener-ebpf"
+install -m 0644 "$repo_root/README.md" "$repo_root/LICENSE" "$stage/"
 bash "$repo_root/scripts/generate-cli-assets.sh" --binary "$asset_binary" --output-dir "$stage" >/dev/null
-tar --sort=name --mtime="@${source_date_epoch}" --owner=0 --group=0 --numeric-owner \
+tar --format=ustar --sort=name --mtime="@${source_date_epoch}" --owner=0 --group=0 --numeric-owner \
   -C "$stage" -cf - sysdhardener sysdhardener-ebpf README.md LICENSE completions man \
   | gzip -n > "$out/$stem.tar.gz"
 ( cd "$out" && sha256sum "$stem.tar.gz" > "$stem.tar.gz.sha256" )
-python3 "$repo_root/scripts/generate-sbom.py" --target "$target" > "$out/$stem.cdx.json"
+python3 "$repo_root/scripts/generate-sbom.py" --target "$target" \
+  --ebpf "$stage/sysdhardener-ebpf" > "$out/$stem.cdx.json"
 ( cd "$out" && sha256sum "$stem.cdx.json" > "$stem.cdx.json.sha256" )
 chmod 0644 "$out/$stem.tar.gz" "$out/$stem.tar.gz.sha256" "$out/$stem.cdx.json" "$out/$stem.cdx.json.sha256"
 printf 'packaged %s\n' "$out/$stem.tar.gz"

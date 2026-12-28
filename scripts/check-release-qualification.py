@@ -1,164 +1,201 @@
 #!/usr/bin/env python3
-"""Evaluate whether a release target is qualified.
+"""Check release inputs from a trusted build. Native smoke tests execute the CLI.
 
-Supported targets are limited to the explicit support matrix in
-docs/release-support.md. Unsupported targets are refused (exit 2), never
-best-effort advertised.
+Checksums establish consistency only. Verify published signatures separately
+with scripts/verify-release-signature.sh before executing downloaded artifacts.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import os
+import re
+import runpy
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 
-QUALIFIED_TARGETS = {
-    "x86_64-unknown-linux-gnu": "Linux x86_64, glibc >= 2.35 (release workflow)",
-    "aarch64-unknown-linux-gnu": "Linux aarch64, glibc >= 2.35 (cross-built, qemu-aarch64 runtime smoke)",
-    "x86_64-unknown-linux-musl": "Linux x86_64 static musl (cross-built, host runtime smoke)",
+ROOT = Path(__file__).resolve().parents[1]
+TARGETS = {
+    "x86_64-unknown-linux-gnu": (62, "/lib64/ld-linux-x86-64.so.2"),
+    "aarch64-unknown-linux-gnu": (183, "/lib/ld-linux-aarch64.so.1"),
+    "x86_64-unknown-linux-musl": (62, None),
 }
-ELF_MACHINE = {
-    "x86_64-unknown-linux-gnu": 62,
-    "x86_64-unknown-linux-musl": 62,
-    "aarch64-unknown-linux-gnu": 183,
+DIRECTORIES = {"completions", "man"}
+FILES = {
+    "sysdhardener", "sysdhardener-ebpf", "README.md", "LICENSE",
+    "completions/sysdhardener.bash", "completions/_sysdhardener",
+    "completions/sysdhardener.fish", "completions/sysdhardener.ps1",
+    "completions/sysdhardener.elv", "man/sysdhardener.1",
 }
+FILES.update(
+    f"man/sysdhardener-{command}.1"
+    for command in (
+        "analyze-fixture", "attach", "audit", "bpf-observe", "completions",
+        "doctor", "explain", "fleet", "history", "man", "merge-fixtures",
+        "features", "coverage", "validate", "monitor",
+        "observe", "policy", "policy-apply", "policy-approve", "policy-drift", "report",
+    )
+)
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
+def checksum(path: Path) -> None:
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    if Path(f"{path}.sha256").read_bytes() != f"{digest}  {path.name}\n".encode():
+        raise ValueError(f"invalid checksum or filename for {path.name}")
 
 
-def verify_artifact(path: Path, target: str) -> None:
-    if not path.is_file():
-        raise SystemExit(f"ERROR: artifact not found: {path}")
-    checksum_path = Path(str(path) + ".sha256")
-    if not checksum_path.is_file():
-        raise SystemExit(f"ERROR: checksum file not found: {checksum_path}")
-    expected = checksum_path.read_text(encoding="utf-8").split()[0]
-    actual = sha256_file(path)
-    if actual != expected:
-        raise SystemExit(f"ERROR: checksum mismatch for {path}: {actual} != {expected}")
-    print(f"checksum OK: {path.name} {actual}")
-    with tempfile.TemporaryDirectory(prefix="sysdhardener-artifact-") as temp:
-        with tarfile.open(path, "r:gz") as archive:
-            archive.extractall(temp, filter="data")
-        extracted = Path(temp)
-        required_files = (
-            "sysdhardener",
-            "sysdhardener-ebpf",
-            "README.md",
-            "LICENSE",
-            "completions/sysdhardener.bash",
-            "completions/_sysdhardener",
-            "completions/sysdhardener.fish",
-            "completions/sysdhardener.ps1",
-            "completions/sysdhardener.elv",
-            "man/sysdhardener.1",
-            "man/sysdhardener-audit.1",
-            "man/sysdhardener-policy.1",
-        )
-        for required in required_files:
-            if not (extracted / required).is_file():
-                raise SystemExit(f"ERROR: archive missing {required}")
-        if "sysdhardener" not in (extracted / "completions/sysdhardener.bash").read_text(
-            encoding="utf-8"
-        ):
-            raise SystemExit("ERROR: bash completion does not reference sysdhardener")
-        if ".TH sysdhardener" not in (extracted / "man/sysdhardener.1").read_text(
-            encoding="utf-8"
-        ):
-            raise SystemExit("ERROR: man page missing sysdhardener title")
-        obj_bytes = (extracted / "sysdhardener-ebpf").read_bytes()
-        if len(obj_bytes) < 20 or obj_bytes[:4] != b"\x7fELF" or int.from_bytes(obj_bytes[18:20], "little") != 247:
-            raise SystemExit("ERROR: archive sysdhardener-ebpf is not a valid eBPF ELF (EM_BPF=247)")
-        binary = extracted / "sysdhardener"
-        binary_bytes = binary.read_bytes()
-        if len(binary_bytes) < 20 or binary_bytes[:4] != b"\x7fELF":
-            raise SystemExit("ERROR: archive sysdhardener is not an ELF executable")
-        machine = int.from_bytes(binary_bytes[18:20], "little")
-        if machine != ELF_MACHINE[target]:
-            raise SystemExit(
-                f"ERROR: binary ELF machine {machine} does not match target {target} "
-                f"({ELF_MACHINE[target]})"
-            )
-        if target == "aarch64-unknown-linux-gnu":
-            print("artifact header OK: aarch64 ELF; runtime smoke covered by cross-target test job")
-        else:
-            help_result = subprocess.run(
-                [str(binary), "--help"], check=False, capture_output=True, text=True
-            )
-            if help_result.returncode != 0:
-                raise SystemExit(f"ERROR: artifact --help failed: {help_result.stderr}")
-            bpf_help_result = subprocess.run(
-                [str(binary), "bpf-observe", "--help"], check=False, capture_output=True, text=True
-            )
-            if bpf_help_result.returncode != 0:
-                raise SystemExit(f"ERROR: artifact bpf-observe --help failed: {bpf_help_result.stderr}")
-            version_result = subprocess.run(
-                [str(binary), "--version"], check=False, capture_output=True, text=True
-            )
-            if version_result.returncode != 0 or not version_result.stdout.startswith("sysdhardener "):
-                raise SystemExit(f"ERROR: artifact --version failed: {version_result.stderr}")
-            print("artifact smoke OK: sysdhardener --help, bpf-observe --help, and --version")
+def unpack(path: Path, dest: Path) -> None:
+    remaining = FILES | DIRECTORIES
+    with tarfile.open(path, "r:gz") as archive:
+        for member in archive:
+            name = member.name
+            if name not in remaining:
+                raise ValueError(f"unexpected or duplicate archive member: {name!r}")
+            remaining.remove(name)
+            directory = name in DIRECTORIES
+            mode = 0o755 if directory or name == "sysdhardener" else 0o644
+            if member.mode != mode or member.uid or member.gid:
+                raise ValueError(f"invalid permissions or owner: {name}")
+            if directory:
+                if not member.isdir() or member.size:
+                    raise ValueError(f"invalid archive directory: {name}")
+                continue
+            if member.type != tarfile.REGTYPE or member.sparse or not 0 < member.size <= 128 << 20:
+                raise ValueError(f"invalid archive file: {name}")
+            # Never restore archive paths, links, ownership, or mode bits.
+            output = dest / name
+            output.parent.mkdir(exist_ok=True)
+            with archive.extractfile(member) as source, output.open("xb") as handle:
+                shutil.copyfileobj(source, handle)
+    if remaining:
+        raise ValueError(f"missing archive members: {sorted(remaining)}")
 
 
-def verify_sbom(path: Path) -> None:
-    if not path.is_file():
-        raise SystemExit(f"ERROR: SBOM not found: {path}")
-    import json
+def check_linkage(info: str, target: str) -> None:
+    expected = TARGETS[target][1]
+    interpreters = re.findall(r"Requesting program interpreter: ([^\]]+)\]", info)
+    versions = re.findall(r"Name:\s+GLIBC_(\S+)", info)
+    if expected is None:
+        if "INTERP" in info or interpreters or "(NEEDED)" in info or versions:
+            raise ValueError("musl release requires a static executable")
+        return
+    if interpreters != [expected] or not re.search(r"\(NEEDED\).*\[libc\.so\.6\]", info):
+        raise ValueError(f"expected GNU interpreter {expected} and libc.so.6")
+    if not versions:
+        raise ValueError("missing GLIBC version requirements")
+    for version in versions:
+        if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", version) or tuple(
+            map(int, version.split("."))
+        ) > (2, 35, 0):
+            raise ValueError(f"unsupported GLIBC_{version}; maximum is 2.35")
 
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"ERROR: SBOM is not readable JSON: {error}") from error
-    if data.get("bomFormat") != "CycloneDX" or data.get("specVersion") != "1.5":
-        raise SystemExit("ERROR: SBOM is not CycloneDX 1.5")
-    components = data.get("components")
-    if not isinstance(components, list) or not components:
-        raise SystemExit("ERROR: SBOM has no components")
-    component = data.get("metadata", {}).get("component", {})
-    if component.get("name") != "sysdhardener" or not component.get("version"):
-        raise SystemExit("ERROR: SBOM metadata component missing")
-    if not any(item.get("name") == "sysdhardener-ebpf" for item in components):
-        raise SystemExit("ERROR: SBOM missing sysdhardener-ebpf component")
-    print(f"SBOM OK: {path.name} ({len(components)} components, version {component['version']})")
+
+def check_elf(path: Path, machine: int, types: tuple[int, ...], flags: str) -> str:
+    with path.open("rb") as handle:
+        header = handle.read(64)
+    if (
+        len(header) != 64 or header[:7] != b"\x7fELF\x02\x01\x01"
+        or int.from_bytes(header[16:18], "little") not in types
+        or int.from_bytes(header[18:20], "little") != machine
+    ):
+        raise ValueError(f"invalid ELF type or machine for {path.name}; expected machine {machine}")
+    result = subprocess.run(
+        ["readelf", "-W", flags, str(path)], env={**os.environ, "LC_ALL": "C"},
+        capture_output=True, text=True, check=True,
+    )
+    if result.stderr:
+        raise ValueError(result.stderr)
+    return result.stdout
+
+
+def verify_artifact(path: Path, target: str, dest: Path, version: str) -> str:
+    checksum(path)
+    unpack(path, dest)
+    if b"sysdhardener" not in (dest / "completions/sysdhardener.bash").read_bytes():
+        raise ValueError("invalid bash completion")
+    man = (dest / "man/sysdhardener.1").read_text(encoding="utf-8")
+    if ".TH sysdhardener" not in man or not man.rstrip().endswith(f".SH VERSION\nv{version}"):
+        raise ValueError(f"expected sysdhardener {version} man page")
+    obj = dest / "sysdhardener-ebpf"
+    if not re.search(r"\]\s+\.BTF\s+PROGBITS\b", check_elf(obj, 247, (1,), "-S")):
+        raise ValueError("missing eBPF BTF section")
+    info = check_elf(dest / "sysdhardener", TARGETS[target][0], (2, 3), "-ldV")
+    if not re.search(r"^\s*LOAD\s+.*\sR E\s", info, re.MULTILINE):
+        raise ValueError("missing executable ELF segment")
+    check_linkage(info, target)
+    return hashlib.sha256(obj.read_bytes()).hexdigest()
+
+
+def smoke(binary: Path, version: str) -> None:
+    binary.chmod(0o700)
+    for args in (["--help"], ["bpf-observe", "--help"], ["--version"]):
+        output = subprocess.check_output([str(binary), *args], text=True, timeout=30)
+        if args == ["--version"] and output.strip() != f"sysdhardener {version}":
+            raise ValueError(f"expected sysdhardener {version}, got {output.strip()!r}")
+
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def verify_sbom(path: Path, target: str, digest: str | None) -> None:
+    checksum(path)
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    generator = runpy.run_path(str(ROOT / "scripts/generate-sbom.py"))
+    if digest is None:
+        digest = hashlib.sha256(generator["DEFAULT_OBJECT"].read_bytes()).hexdigest()
+    expected = generator["generate"](target, digest)
+    if not isinstance(data, dict) or data.keys() != expected.keys():
+        raise ValueError("unexpected SBOM structure")
+    for key, value in expected.items():
+        if type(data[key]) is not type(value) or data[key] != value:
+            raise ValueError(f"SBOM {key} mismatch for {target} and supplied release inputs")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", required=True, help="Rust target triple to evaluate")
-    parser.add_argument(
-        "--artifact",
-        type=Path,
-        help="Optional release tarball to verify (checksum, contents, --help/--version)",
-    )
-    parser.add_argument("--sbom", type=Path, help="Optional SBOM JSON to validate")
-    parser.add_argument("--bundle", type=Path, help="Optional Sigstore bundle file to check for presence")
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--sbom", type=Path, help="Compare against archive or local eBPF build")
+    parser.add_argument("--bundle", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    target = args.target
-    if target not in QUALIFIED_TARGETS:
-        print(
-            f"REFUSED: target {target} is not qualified; see docs/release-support.md. "
-            "No best-effort build or compatibility claim is provided.",
-            file=sys.stderr,
-        )
+    if args.bundle:
+        parser.error("verify bundles separately with scripts/verify-release-signature.sh")
+    if args.target not in TARGETS:
+        print(f"REFUSED: unsupported target {args.target}; see docs/release-support.md", file=sys.stderr)
         return 2
-    print(f"QUALIFIED: {target} — {QUALIFIED_TARGETS[target]}")
-    if args.artifact is not None:
-        verify_artifact(args.artifact, target)
-    if args.sbom is not None:
-        verify_sbom(args.sbom)
-    if args.bundle is not None:
-        if not args.bundle.is_file() or args.bundle.stat().st_size == 0:
-            raise SystemExit(f"ERROR: signature bundle missing or empty: {args.bundle}")
-        print(f"signature bundle present: {args.bundle.name} (verify with scripts/verify-release-signature.sh)")
+    try:
+        manifest = ROOT / "crates/sysdhardener-cli/Cargo.toml"
+        version = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["version"]
+        with tempfile.TemporaryDirectory(prefix="sysdhardener-artifact-") as temp:
+            digest = None
+            if args.artifact:
+                digest = verify_artifact(args.artifact, args.target, Path(temp), version)
+            if args.sbom:
+                verify_sbom(args.sbom, args.target, digest)
+                print("SBOM OK")
+            if args.artifact:
+                if args.target.startswith("aarch64-"):
+                    print("aarch64 archive OK; runtime smoke required separately")
+                else:
+                    smoke(Path(temp) / "sysdhardener", version)
+                    print("native archive and runtime smoke OK")
+    except (OSError, EOFError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+    print(f"QUALIFIED: {args.target} (target support matrix)")
     return 0
 
 

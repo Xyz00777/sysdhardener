@@ -33,10 +33,12 @@ echo "==> [1/9] cargo fmt --check"
 cargo fmt --all --check || fail "rustfmt"
 
 echo "==> [2/9] cargo clippy (all targets, all features, -D warnings)"
-cargo clippy --workspace --all-targets --all-features -- -D warnings || fail "clippy"
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings || fail "clippy"
 
 echo "==> [3/9] cargo test (workspace, all features)"
-cargo test --workspace --all-features || fail "tests"
+cargo test --locked --workspace --all-features || fail "tests"
+python3 -B scripts/test-release-qualification.py || fail "release qualification"
+python3 -B scripts/test-release-pipeline.py || fail "release orchestration"
 
 echo "==> [4/9] source-size ceiling"
 bash scripts/check-source-size.sh || fail "source-size"

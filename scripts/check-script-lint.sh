@@ -13,11 +13,11 @@ if ! command -v shellcheck >/dev/null 2>&1 || ! command -v ruff >/dev/null 2>&1 
   fi
 fi
 
-for script in scripts/*.sh; do
+for script in scripts/*.sh packaging/*.sh packaging/debian/*.sh packaging/arch/PKGBUILD; do
   bash -n "$script"
 done
 command -v shellcheck >/dev/null 2>&1 || { echo "FAIL: shellcheck is required" >&2; exit 1; }
-shellcheck scripts/*.sh
+shellcheck scripts/*.sh packaging/*.sh packaging/debian/*.sh
 
 pycache="$(mktemp -d "${TMPDIR:-/tmp}/sysdhardener-pycache.XXXXXXXX")"
 trap 'rm -rf "$pycache"' EXIT

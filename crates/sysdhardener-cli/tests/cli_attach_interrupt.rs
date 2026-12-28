@@ -13,13 +13,16 @@ mod common;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{binary_path, fixture_path, unique_tempdir};
+use common::{binary_path, fixture_path, is_ptrace_permission_denied, unique_tempdir};
 
-fn wait_until_traced(target: &Child, attach_process: &Child) {
+fn wait_until_traced(target: &Child, attach_process: &mut Child) -> bool {
     let status_path = format!("/proc/{}/status", target.id());
     let tracer_pid = attach_process.id();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
+        if attach_process.try_wait().ok().flatten().is_some() {
+            return false;
+        }
         let traced = std::fs::read_to_string(&status_path).is_ok_and(|status| {
             status.lines().any(|line| {
                 line.strip_prefix("TracerPid:")
@@ -33,7 +36,7 @@ fn wait_until_traced(target: &Child, attach_process: &Child) {
             target.id()
         );
         if traced {
-            return;
+            return true;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -70,7 +73,7 @@ fn interrupted_attach_exits_six_and_records_interruption() {
         .spawn()
         .expect("target spawns");
     std::thread::sleep(Duration::from_millis(150));
-    let attach = Command::new(binary_path())
+    let mut attach = Command::new(binary_path())
         .arg("attach")
         .arg("--output-dir")
         .arg(dir.path())
@@ -80,7 +83,23 @@ fn interrupted_attach_exits_six_and_records_interruption() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("attach spawns");
-    wait_until_traced(&target, &attach);
+    let traced = wait_until_traced(&target, &mut attach);
+    if !traced {
+        let output = attach
+            .wait_with_output()
+            .expect("attach exits after permission failure");
+        let _ = target.kill();
+        let _ = target.wait();
+        if is_ptrace_permission_denied(&output.stderr) {
+            eprintln!("skipping interrupted attach test: host denies non-descendant ptrace");
+            return;
+        }
+        panic!(
+            "attach exited before seizing target: status {:?}, stderr: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
     let attach_pid = i32::try_from(attach.id()).expect("attach pid fits pid_t");
     // SAFETY: signal the attach process we spawned.
     unsafe {

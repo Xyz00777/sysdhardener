@@ -12,7 +12,7 @@ mod common;
 use std::process::Command;
 use std::time::Duration;
 
-use common::{binary_path, unique_tempdir};
+use common::{binary_path, is_ptrace_permission_denied, unique_tempdir};
 
 fn target_binary() -> std::path::PathBuf {
     let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -165,6 +165,10 @@ fn attach_with_different_expected_identity_records_mismatch_warning() {
         .expect("attach runs");
     let _ = target.kill();
     let _ = target.wait();
+    if is_ptrace_permission_denied(&output.stderr) {
+        eprintln!("skipping identity attach test: host denies non-descendant ptrace");
+        return;
+    }
     assert!(
         output.status.success(),
         "identity mismatch is a warning, not a failure; stderr: {}",

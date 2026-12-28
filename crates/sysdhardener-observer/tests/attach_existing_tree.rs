@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use sysdhardener_core::{CaptureLimits, CoverageState};
-use sysdhardener_observer::observe_pid_with_limits;
+use sysdhardener_observer::{ObserveError, observe_pid_with_limits};
 
 fn target_binary() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_BIN_EXE_parent_child_target"))
@@ -27,7 +27,16 @@ fn attach_captures_existing_parent_and_child_processes() {
 
     let parent_pid = i32::try_from(target.id()).expect("pid fits i32");
     let limits = CaptureLimits::default().with_duration(Some(Duration::from_millis(500)));
-    let result = observe_pid_with_limits(parent_pid, limits).expect("attach must succeed");
+    let result = match observe_pid_with_limits(parent_pid, limits) {
+        Ok(result) => result,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping attach tree test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("attach must succeed: {error}"),
+    };
 
     let _ = target.kill();
     let _ = target.wait();

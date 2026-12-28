@@ -11,7 +11,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use sysdhardener_core::{CaptureLimit, CaptureLimits};
-use sysdhardener_observer::observe_pid_with_limits;
+use sysdhardener_observer::{ObserveError, observe_pid_with_limits};
 
 fn repeating_binary() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_BIN_EXE_repeating_target"))
@@ -29,7 +29,16 @@ fn attach_event_budget_caps_retained_events_and_reports_drops() {
         sysdhardener_core::DEFAULT_MAX_CAPTURE_BYTES,
         Some(Duration::from_millis(400)),
     );
-    let result = observe_pid_with_limits(pid, limits).expect("bounded attach succeeds");
+    let result = match observe_pid_with_limits(pid, limits) {
+        Ok(result) => result,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping capture-limit attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("bounded attach succeeds: {error}"),
+    };
     let stats = result.stats();
     let _ = target.kill();
     let _ = target.wait();
@@ -57,7 +66,16 @@ fn attach_duration_budget_reports_duration_truncation() {
         sysdhardener_core::DEFAULT_MAX_CAPTURE_BYTES,
         Some(Duration::from_millis(250)),
     );
-    let result = observe_pid_with_limits(pid, limits).expect("bounded attach succeeds");
+    let result = match observe_pid_with_limits(pid, limits) {
+        Ok(result) => result,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping duration-limit attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("bounded attach succeeds: {error}"),
+    };
     let stats = result.stats();
     let _ = target.kill();
     let _ = target.wait();

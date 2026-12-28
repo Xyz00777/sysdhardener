@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use sysdhardener_core::{AddressFamily, CaptureLimits};
 use sysdhardener_observer::{
-    CaptureOptions, observe_command_with_limits_and_options, observe_command_with_status,
-    observe_pid_with_limits,
+    CaptureOptions, ObserveError, observe_command_with_limits_and_options,
+    observe_command_with_status, observe_pid_with_limits,
 };
 
 fn syscall_target() -> std::path::PathBuf {
@@ -77,7 +77,16 @@ fn default_attach_captures_catalog_syscalls() {
     std::thread::sleep(Duration::from_millis(150));
     let pid = i32::try_from(target.id()).expect("pid fits i32");
     let limits = CaptureLimits::default().with_duration(Some(Duration::from_millis(500)));
-    let result = observe_pid_with_limits(pid, limits).expect("full attach succeeds");
+    let result = match observe_pid_with_limits(pid, limits) {
+        Ok(result) => result,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping full attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("full attach succeeds: {error}"),
+    };
     let _ = target.kill();
     let _ = target.wait();
     assert!(

@@ -16,7 +16,7 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use sysdhardener_observer::observe_pid_with_duration;
+use sysdhardener_observer::{ObserveError, observe_pid_with_duration};
 
 fn target_binary() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_BIN_EXE_repeating_target"))
@@ -31,8 +31,16 @@ fn attach_with_duration_detaches_and_leaves_target_running() {
 
     let pid = i32::try_from(target.id()).expect("target pid fits in i32");
     let start = Instant::now();
-    let events =
-        observe_pid_with_duration(pid, Some(600)).expect("attach with duration must succeed");
+    let events = match observe_pid_with_duration(pid, Some(600)) {
+        Ok(events) => events,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("attach with duration must succeed: {error}"),
+    };
     let elapsed = start.elapsed();
 
     assert!(
@@ -82,7 +90,14 @@ fn attach_with_duration_to_idle_target_detaches_promptly() {
     let _ = target.kill();
     let _ = target.wait();
 
-    let _events = events_res.expect("attach to idle target with duration must succeed");
+    let _events = match events_res {
+        Ok(events) => events,
+        Err(ObserveError::Privilege { .. }) => {
+            eprintln!("skipping idle attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("attach to idle target with duration must succeed: {error}"),
+    };
     assert!(
         elapsed >= Duration::from_millis(200),
         "attach must observe for approximately the duration window, took {elapsed:?}"

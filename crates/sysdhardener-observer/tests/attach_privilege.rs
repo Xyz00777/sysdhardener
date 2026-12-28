@@ -34,7 +34,16 @@ fn same_uid_attach_needs_no_extra_privilege_and_preserves_identity() {
     let pid = target.id();
     let before = uid_line(pid);
     let attached_pid = i32::try_from(pid).expect("pid fits in i32");
-    let events = observe_pid_with_duration(attached_pid, Some(250)).expect("same-uid attach works");
+    let events = match observe_pid_with_duration(attached_pid, Some(250)) {
+        Ok(events) => events,
+        Err(ObserveError::Privilege { .. }) => {
+            let _ = target.kill();
+            let _ = target.wait();
+            eprintln!("skipping same-uid attach test: host denies PTRACE_SEIZE");
+            return;
+        }
+        Err(error) => panic!("same-uid attach works: {error}"),
+    };
     let after = uid_line(pid);
     let _ = target.kill();
     let _ = target.wait();

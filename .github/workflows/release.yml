@@ -148,7 +148,7 @@ jobs:
           python3 scripts/release_pipeline.py check
         env:
           EXPECTED: ${{ needs.build.outputs.report }}
-      - uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign and verify checksums and SBOMs
         id: signatures
         run: |

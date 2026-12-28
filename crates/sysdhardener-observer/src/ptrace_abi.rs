@@ -40,19 +40,20 @@ pub(super) fn capture_entry(
         crate::syscall::syscall_number_from_regs(number)?
     };
     let family: Option<AddressFamily> = match syscall {
-        SyscallNumber::Socket => family_from_domain(regs.arg0()),
+        SyscallNumber::Socket | SyscallNumber::SocketPair => family_from_domain(regs.arg0()),
         SyscallNumber::Connect | SyscallNumber::Bind => family_from_sockaddr(pid, regs.arg1()),
         SyscallNumber::SendTo => family_from_sockaddr(pid, regs.arg4()),
         _ => None,
     };
     let socket_type: Option<u64> = match syscall {
-        SyscallNumber::Socket => Some(regs.arg1()),
+        SyscallNumber::Socket | SyscallNumber::SocketPair => Some(regs.arg1()),
         _ => None,
     };
     let sockaddr_addr: Option<u64> = match syscall {
-        SyscallNumber::Accept | SyscallNumber::GetSockName | SyscallNumber::GetPeerName => {
-            Some(regs.arg1())
-        }
+        SyscallNumber::Accept
+        | SyscallNumber::Accept4
+        | SyscallNumber::GetSockName
+        | SyscallNumber::GetPeerName => Some(regs.arg1()),
         SyscallNumber::RecvFrom => Some(regs.arg4()),
         _ => None,
     };
@@ -61,7 +62,7 @@ pub(super) fn capture_entry(
         SyscallNumber::Capability(name) | SyscallNumber::Syscall(name) => {
             crate::restriction_args::capture_argument_suffix(pid, name, regs)
         }
-        SyscallNumber::Socket => {
+        SyscallNumber::Socket | SyscallNumber::SocketPair => {
             crate::restriction_args::capture_argument_suffix(pid, "socket", regs)
         }
         SyscallNumber::Connect | SyscallNumber::Bind => {
@@ -128,6 +129,29 @@ pub(super) fn handle_exit(
         return Some(crate::event_patch::with_appended_args(&event, &suffix));
     }
     None
+}
+
+/// Successful `exit` and `exit_group` have no syscall-exit stop. Only record
+/// their completion if the kernel actually reported a normal task exit.
+pub(super) fn terminal_event(
+    pid: libc::pid_t,
+    index: u32,
+    state: &mut crate::tracee::TraceeState,
+) -> Option<ObservedEvent> {
+    let syscall = state.pending.take()?.syscall;
+    if !matches!(syscall, SyscallNumber::Syscall("exit" | "exit_group")) {
+        return None;
+    }
+    Some(crate::decode::decode_syscall_indexed(
+        syscall,
+        None,
+        0,
+        now_unix_ms(),
+        Some(pid),
+        None,
+        None,
+        usize::try_from(index).unwrap_or(usize::MAX),
+    ))
 }
 
 /// Read the register file of a stopped traced child.

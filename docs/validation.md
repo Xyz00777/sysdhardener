@@ -4,6 +4,137 @@
 
 The project uses deterministic-first validation: typed parsing and mapping tests, adversarial fixtures, golden output, live ptrace/attach tests, eBPF loader tests, and CLI end-to-end tests. CI runs these through `scripts/ci.sh` alongside formatting, Clippy, dependency, source-size, and consistency checks.
 
+## Interpreting eBPF collection health
+
+The loader polls the kernel ring for activity and defers conversion into
+report events until capture stops. It chooses a power-of-two capacity from
+64 KiB to 16 MiB, budgeting at most 1/64 of available memory, including
+visible ancestor `memory.max` and `memory.high` headroom for the **observer**.
+Unknown memory data caps the ring at 1 MiB. An insufficient budget refuses
+capture. Retention limits for decoded events are separate.
+
+Single-window JSON reports and fixtures include `bpf_collection`:
+
+- `ring_bytes` is the capacity reported by the loaded kernel map.
+- `received_records` counts raw records before decoding and pairing.
+- `kernel_dropped_records` counts kernel-side losses including failed writes.
+
+Entry and exit records can become one event. Do not subtract these counts
+from the event total or add kernel losses to `dropped_events` a second time.
+Multi-window merges retain aggregate loss, not a fictional shared ring.
+Any detected kernel loss invalidates paired outcomes for that window.
+
+The observer records selected bits from `open_tree`, `fsmount`, `fspick`,
+`close_range`, `faccessat2`, `mount_setattr` and `fchmodat2`. These
+`partial_*` fields are diagnostic; the observer does not dereference user
+pointers. The argument and ABI gaps remain even with zero transport loss.
+Only the selected cgroup is observed, starting after attachment.
+
+## 0.13.0 optimized archive qualification — 2026-12-27
+
+These are local, unsigned development builds. `scripts/qualify-release.sh`
+checked the three packaged CLIs, SBOMs and ELF targets. All six archive and
+SBOM checksums matched. The smoke tests include a deliberate bind conflict
+and five-window replay: a native capture can produce an automatic deny-list,
+but the same evidence labeled with the other ABI cannot. ARM64 ran under
+QEMU user-mode with a checksum-pinned Ubuntu base, **not** a native ARM kernel.
+
+| Archive target | SHA-256 of extracted `sysdhardener` |
+| --- | --- |
+| x86-64 GNU | `cd62312a911f196f4578f87d7a3f4fb2e35f7eebce6d50fc3966b4c0d32a3671` |
+| x86-64 musl | `471d7d1bf6988be3dafad448424cdf8f253f96e7e54f3330c231dad555849357` |
+| ARM64 GNU | `21a6062bb7389b411caeda6144420a9d02e0dbba07e2f6f877ca0f235d59d9d5` |
+
+Each archive included the same eBPF object as the debug run below. The
+unmodified x86-64 binaries were extracted into disposable KVM guests with
+two vCPUs and 3 GiB RAM. Both guests used cgroup v2.
+
+| Guest | Kernel / systemd | Review behavior | Automatic seccomp |
+| --- | --- | --- | --- |
+| Ubuntu 26.04.1 | `7.0.0-44-generic` / `259.9-0ubuntu0.1` | 26 passed | Workload succeeded, `unshare` returned `EPERM` only under enforcement |
+| Ubuntu 24.04.5 | `6.8.0-155-generic` / `255.4-1ubuntu8.19` | 17 passed, 9 unavailable | Complete five-window replay produced other settings but no seccomp directives |
+
+Both GNU and musl passed the eleven matrices listed in the debug section
+plus `review` and `stress` on Ubuntu 26.04.1, including 26 real-service
+checks per binary. On 24.04.5 each passed the six selected matrices:
+`monitor`, `ebpf`, `runtime-edge`, `live-scenarios`, `review` and `stress`.
+That is 38 successful matrix runs. A successful review run distinguishes
+unavailable settings from tested behavior; it does not count them as passes.
+
+`vm-review-matrix.sh` checks the CLI inventory and version boundaries, then
+tests independently authored units against baselines. It does **not** promote
+the 26 review items to generated settings. On systemd 255, six modern values
+required newer versions; the manager also reported `-BPF_FRAMEWORK`, so
+`SocketBindAllow`, `SocketBindDeny` and `RestrictNetworkInterfaces` were
+unavailable. The kernel still supported the separate eBPF observer.
+
+The original fixed-ring `vm-stress-matrix.sh` waited for eight cgroup and
+five tracepoint links. In the GNU runs, steady traffic retained 40,489 events
+on kernel 7.0 and 40,809 on 6.8 with no reported loss. Pausing only the reader
+while the service issued 100,000 calls forced a ring overflow. Both runs
+reported 173,799 lost records, marked retained outcomes unknown and withheld
+configuration on capture and replay. Lost ring records are **not** a count of
+distinct syscalls. Under CPU, memory and disk load with 21 tasks, the monitor
+withheld numeric limits for three samples and suggested `TasksMax=42` after
+ten complete samples. It withheld memory ceilings after pressure events.
+These measurements do not establish safe limits for another workload.
+
+Run the two additional matrices as root **inside a disposable VM only**.
+Choose an executable directory rather than `/run` on systems mounting it
+`noexec`:
+
+```sh
+bash scripts/vm-review-matrix.sh --disposable-vm /opt/qual/sysdhardener
+bash scripts/vm-stress-matrix.sh --disposable-vm /opt/qual/sysdhardener \
+  --object /opt/qual/sysdhardener-ebpf
+```
+
+## 0.13.0 development VM run — 2026-12-26
+
+All eleven matrices below passed in a disposable KVM overlay on x86-64 Ubuntu
+26.04.1 LTS, kernel `7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`, cgroup v2.
+This was a locked **debug** build, stripped of debug info and adjusted to use
+the guest's ELF interpreter and libraries. It was not a release archive.
+
+| Tested artifact | SHA-256 |
+| --- | --- |
+| Guest CLI | `d44d17c8d2cd6ccae5a6fe744b7097c5fc1b2db9407b6ea36b2622be73e0b2a0` |
+| eBPF object | `33e289b010c6a450474291dce692c4bce28b1bd32809599203cfe22e96bb95a6` |
+
+`doctor` detected all four probe calls. The following scripts run as root
+**only inside a disposable VM**: `bash scripts/vm-NAME-matrix.sh --disposable-vm /absolute/path/to/sysdhardener`.
+Append `--object /absolute/path/to/sysdhardener-ebpf` for `ebpf` and `runtime-edge`.
+Keep `soak-live-capture.py` alongside the `live-soak` script.
+
+| NAME | Observed result |
+| --- | --- |
+| `monitor` | Ten samples tracked socket activation metadata, the main PID, child, changed invocation and automatic restart. Numeric limits were withheld across the restart. Ten subsequent stable samples had no metric gaps, recorded disk writes and produced the expected `TasksMax` suggestion. |
+| `ebpf` | 671 events, zero drops in the normal window. Observed the selected service and ten children, scheduler fork/exec/exit, successful `openat` and unknown socket-hook outcomes. Replay withheld configuration. Empty and deliberately budget-limited runs returned 6. |
+| `live-scenarios` | Five independent ptrace windows exercised startup, writes, rotation, missing-file recovery and shutdown. Merging retained 1,490 events without drops. Automatic deny-list assessment used no mode or group overrides. |
+| `seccomp-production` | Explicit allow/deny syntax checks, refusal cases and controlled deny-list enforcement passed. |
+| `runtime-edge` | Loss, empty attach and detach, empty eBPF, seccomp refusal and artifact permissions passed. |
+| `real-services` | 26 checks across nginx, Redis, PostgreSQL, memcached, OpenSSH, socket/timer activation and the user manager. |
+| `behavior` | Redis and HTTP workload, intended denial, fault detection and rollback passed. |
+| `restrictions` | Filesystem, device and `/proc` isolation probes passed. |
+| `process-restrictions` | Process, memory and IPC restriction probes passed. |
+| `endpoint-fstype` | Endpoint, network isolation and filesystem-type probes passed. |
+| `live-soak` | High-rate capture retained 118,899 events (155 MiB peak RSS); the constrained run reported 18,194 drops. Attach/detach recorded 3,263 events. |
+
+The live scenario test staged **only the three seccomp settings**. The workload
+succeeded before and after enforcement. `unshare(CLONE_NEWNET)` succeeded at
+baseline and failed with `EPERM` under the filter. Offline `validate` compared
+1,354 successful calls with zero filter conflicts but returned `unknown` (6):
+it omitted unsuccessful calls and could not evaluate the two companion settings.
+A deliberate `~read` filter produced 121 conflicts and exit 4.
+
+The guest exposed an invalid `BPF_F_ALLOW_MULTI` flag on `BPF_LINK_CREATE`.
+The corrected loader requests zero explicit flags. This run does not establish
+complete argument decoding, descendant-cgroup coverage, kernel ring overflow
+handling under sustained pressure, or compatibility with other kernels and
+architectures. The service tests do not qualify every review-only directive,
+resource ceiling or deployment. Earlier dated results below apply to their
+original builds.
+
 ## Reference host boundary
 
 Nix supplies user-space tools only. The host must supply hardware virtualization, `/dev/kvm`, libvirt or virtqemud, networking, and appropriate permissions. Checks are read-only:
@@ -26,7 +157,7 @@ The release fixture pipeline scales linearly with event count. The 1M-event case
 
 TRACE logging is bounded by `--max-trace-events` (alias `--max-raw-events`) and routed to a dedicated debug file; at 100K events, the measured full-cap trace run was about 2.5 times the default INFO run. The current scope does not require optimization, but streaming/one-pass parsing is the main future performance opportunity.
 
-Live capture is bounded independently of logging. The default retention budget is 1,000,000 events and 256 MiB of estimated event data. `observe` also defaults to a 300,000 ms window; `attach` accepts `--duration-ms`; `bpf-observe` defaults to a 10,000 ms window. `--max-events`, `--max-bytes`, and `--duration-ms` (where applicable) override these limits. Once a budget is reached, later events are counted as dropped and the run is marked inconclusive: report `event_loss.truncated` is `true`, live coverage is `degraded`, and actionable settings are withheld. A duration-truncated spawn additionally reports `process_tree=partial` and `target_status=unknown`. The duration timer is one-shot and pending alarms are discarded before the previous signal handler is restored. `0` disables the corresponding count or duration limit.
+Live capture is bounded independently of logging. The default retention budget is 1,000,000 events and 256 MiB of estimated event data. `observe` also defaults to a 300,000 ms window; `attach` accepts `--duration-ms`; `bpf-observe` defaults to a 10,000 ms window. `--max-events`, `--max-bytes`, and `--duration-ms` (where applicable) override these limits. Once a budget is reached, later events are counted as dropped and the run is marked inconclusive: report `event_loss.truncated` is `true`, live coverage is `degraded`, and actionable settings are withheld. A duration-truncated spawn additionally reports `process_tree=partial` and `target_status=unknown`. The duration timer is one-shot and pending alarms are discarded before the previous signal handler is restored. Zero event or byte budgets retain nothing. A zero ptrace duration disables its timer; use a positive window for eBPF.
 
 ## eBPF VM qualification (v0.11.0 branch)
 
@@ -323,9 +454,9 @@ confirms the systemd 259 incompatibility between `PrivateUsers=yes` and
 PrivateUsers is withheld when RestrictFileSystems is emitted. This validates
 one kernel/systemd pair; candidates remain provisional.
 
-## Experimental seccomp prototype evaluation
+## Historical seccomp prototype evaluation (removed in 0.13.0)
 
-`scripts/vm-seccomp-prototype-eval.sh --disposable-vm <prototype-binary>` runs
+The former `vm-seccomp-prototype-eval.sh` ran
 the gated experimental prototype on the reference VM. On 2026-12-21 (Ubuntu
 26.04, kernel `7.0.0-44-generic`, systemd `259.9-0ubuntu0.1`) the allow-list and
 deny-list experimental policies passed `systemd-analyze verify`, partial/single
@@ -337,8 +468,7 @@ policy preserved file read/write while `unshare(CLONE_NEWNET)` was blocked with
 `7f380411e97f351425cbe14c9618068051544047a78268ac53dcb6e91e2e9a89` on the same
 reference VM and passed all four refusal cases, both `systemd-analyze verify`
 checks, baseline controlled-service checks, and experimental deny-filter
-enforcement. This is prototype evidence only: `SystemCallFilter=` remains
-unemitted by the production pipeline and is not qualified for production use.
+enforcement. These results do not qualify the current automatic filter or any new observer path.
 
 ## Release packaging evaluation
 

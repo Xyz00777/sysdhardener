@@ -144,7 +144,19 @@ const fn target_status_detail(state: CoverageState) -> &'static str {
 /// this result is not actionable.
 #[must_use]
 pub fn gate_actionable_output(signals: EvidenceSignals) -> ActionableOutput {
-    let domains = vec![
+    gate_with_gaps(signals, &[], false)
+}
+
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "internal gate shared by sibling analysis modules"
+)]
+pub(super) fn gate_with_gaps(
+    signals: EvidenceSignals,
+    gaps: &[&str],
+    identity_problem: bool,
+) -> ActionableOutput {
+    let mut domains = vec![
         address_domain(signals),
         optional_domain(
             EvidenceDomain::Capabilities,
@@ -173,6 +185,41 @@ pub fn gate_actionable_output(signals: EvidenceSignals) -> ActionableOutput {
             seccomp_detail(signals.seccomp),
         ),
     ];
-    let actionable = domains.iter().all(|status| status.state().is_sufficient());
+    let mut block = |domain, detail| {
+        if let Some(status) = domains.iter_mut().find(|status| status.domain() == domain) {
+            *status = EvidenceDomainStatus::new(domain, CoverageState::Partial, detail);
+        }
+    };
+    if identity_problem {
+        block(EvidenceDomain::TargetStatus, "target identity not verified");
+    }
+    for gap in gaps {
+        match *gap {
+            "getpeername" | "getsockname" | "socketpair" => {
+                block(EvidenceDomain::AddressFamilies, "socket observation gap");
+            }
+            "setpriority" => block(EvidenceDomain::Capabilities, "capability observation gap"),
+            _ => block(EvidenceDomain::Syscalls, "unscoped observation gap"),
+        }
+    }
+    let global = signals.coverage == CoverageQuality::Complete
+        && domains.iter().all(|status| {
+            matches!(
+                status.domain(),
+                EvidenceDomain::AddressFamilies
+                    | EvidenceDomain::Capabilities
+                    | EvidenceDomain::Filesystem
+            ) || status.state().is_sufficient()
+        });
+    let actionable = global
+        && domains.iter().any(|status| {
+            matches!(
+                status.domain(),
+                EvidenceDomain::AddressFamilies
+                    | EvidenceDomain::Capabilities
+                    | EvidenceDomain::Filesystem
+                    | EvidenceDomain::Syscalls
+            ) && status.state() == CoverageState::Complete
+        });
     ActionableOutput::new(actionable, domains)
 }

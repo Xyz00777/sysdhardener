@@ -198,20 +198,22 @@ fn every_concise_setting_maps_to_one_finding() {
     let concise: ConciseProjection =
         project_concise(&[happy.clone(), degraded.clone()]).expect("projection");
     let lines: Vec<String> = lines_of(&concise);
-    assert_eq!(lines.len(), 4, "warning + header + two settings");
+    assert_eq!(
+        lines.len(),
+        3,
+        "warning + header + only the sufficient setting"
+    );
+    assert!(degraded.is_advisory());
     assert_eq!(lines.first().map(String::as_str), Some(CONCISE_WARNING));
     assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
     let setting_lines: Vec<String> = lines.get(2..).unwrap_or_default().to_vec();
-    let findings: Vec<Finding> = vec![happy, degraded];
     for setting in &setting_lines {
         let (directive, value) = parse_concise_setting(setting);
         assert_eq!(directive, "RestrictAddressFamilies");
         let family_list = parse_family_list(value);
         assert!(!family_list.is_empty());
-        let matched = findings.iter().any(|finding| {
-            finding.directive() == directive
-                && finding.recommended_families() == family_list.as_slice()
-        });
+        let matched = happy.directive() == directive
+            && happy.recommended_families() == family_list.as_slice();
         assert!(
             matched,
             "concise setting {setting:?} must map to a finding's recommended_families"
@@ -219,21 +221,13 @@ fn every_concise_setting_maps_to_one_finding() {
     }
 }
 #[test]
-fn concise_projection_surfaces_contradictory_finding_setting() {
+fn concise_projection_withholds_degraded_contradictory_setting() {
     let contradictory = recommend_contradictory();
     let concise: ConciseProjection =
         project_concise(std::slice::from_ref(&contradictory)).expect("projection");
     let lines: Vec<String> = lines_of(&concise);
-    assert_eq!(lines.len(), 3);
-    assert_eq!(lines.get(1).map(String::as_str), Some(SERVICE_HEADER));
-    let (_, value) = lines
-        .get(2)
-        .map(String::as_str)
-        .expect("setting line")
-        .split_once('=')
-        .expect("=");
-    let families: Vec<AddressFamily> = parse_family_list(value);
-    assert_eq!(families, contradictory.recommended_families());
+    assert!(contradictory.is_advisory());
+    assert_eq!(lines, [CONCISE_WARNING, SERVICE_HEADER]);
 }
 
 #[test]

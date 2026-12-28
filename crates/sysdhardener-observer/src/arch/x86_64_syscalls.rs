@@ -12,10 +12,12 @@ use crate::syscall::SyscallNumber;
 )]
 pub(crate) const fn syscall_number_from_regs(number: u64) -> Option<SyscallNumber> {
     match number {
-        41 | 53 => Some(SyscallNumber::Socket),
+        41 => Some(SyscallNumber::Socket),
+        53 => Some(SyscallNumber::SocketPair),
         42 => Some(SyscallNumber::Connect),
         49 => Some(SyscallNumber::Bind),
-        43 | 288 => Some(SyscallNumber::Accept),
+        43 => Some(SyscallNumber::Accept),
+        288 => Some(SyscallNumber::Accept4),
         44 => Some(SyscallNumber::SendTo),
         45 => Some(SyscallNumber::RecvFrom),
         51 => Some(SyscallNumber::GetSockName),
@@ -57,7 +59,6 @@ pub(crate) const fn syscall_number_from_regs(number: u64) -> Option<SyscallNumbe
         123 => Some(SyscallNumber::Capability("setfsgid")),
         126 => Some(SyscallNumber::Capability("capset")),
         133 => Some(SyscallNumber::Capability("mknod")),
-        140 => Some(SyscallNumber::Capability("nice")),
         141 => Some(SyscallNumber::Capability("setpriority")),
         142 => Some(SyscallNumber::Capability("sched_setparam")),
         144 => Some(SyscallNumber::Capability("sched_setscheduler")),

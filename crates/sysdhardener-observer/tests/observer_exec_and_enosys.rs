@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 use sysdhardener_core::{AddressFamily, EventOutcome, ObservedEvent};
-use sysdhardener_observer::observe_command;
+use sysdhardener_observer::observe_command_with_status;
 
 fn exec_target_binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_exec_target"))
@@ -19,7 +19,13 @@ fn exec_target_binary() -> PathBuf {
 #[test]
 fn observer_handles_child_execve_and_enosys() {
     let mut cmd = Command::new(exec_target_binary());
-    let events = observe_command(&mut cmd).expect("observe_command must succeed");
+    let observation = observe_command_with_status(&mut cmd).expect("observe_command must succeed");
+    assert!(
+        observation.unknown_syscall(),
+        "syscall 999 must leave a gap"
+    );
+    let events = observation.events();
+    assert!(events.iter().any(|event| event.syscall() == Some("execve")));
 
     let parent_v4_events: Vec<&ObservedEvent> = events
         .iter()

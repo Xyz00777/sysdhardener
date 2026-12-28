@@ -52,6 +52,7 @@ mod live_endpoint;
 mod live_endpoint_tests;
 mod live_metadata;
 mod mapping_args;
+mod observer_probe;
 mod ptrace_abi;
 mod restriction_args;
 mod signal;
@@ -73,17 +74,23 @@ pub use decode::{
     decode_syscall_indexed_fs,
 };
 pub use identity::{current_process_identity, read_process_identity};
-pub use syscall::{
-    KNOWN_UNDELIVERED_SYSCALLS, SyscallNumber, syscall_number_from_regs,
-    syscall_number_from_regs_all,
-};
+pub use observer_probe::exercise_probe_syscalls;
+pub use syscall::{SyscallNumber, syscall_number_from_regs, syscall_number_from_regs_all};
 
 /// Options controlling optional observer evidence capture.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CaptureOptions {
     /// Emit an event for every syscall resolved through the complete
-    /// architecture catalog (opt-in for seccomp evidence collection).
+    /// architecture catalog (enabled by default).
     pub capture_all_syscalls: bool,
+}
+
+impl Default for CaptureOptions {
+    fn default() -> Self {
+        Self {
+            capture_all_syscalls: true,
+        }
+    }
 }
 mod process_status;
 pub use process_status::{ObservationResult, TargetStatus};

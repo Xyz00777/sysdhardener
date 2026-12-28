@@ -34,6 +34,8 @@ pub struct ObservationResult {
     stats: sysdhardener_core::CaptureStats,
     process_tree: sysdhardener_core::CoverageState,
     interrupted: bool,
+    unknown_syscall: bool,
+    executable_version: Option<String>,
     identity: Option<sysdhardener_core::ProcessIdentity>,
 }
 
@@ -42,25 +44,33 @@ pub(super) struct TraceCapture {
     pub(super) main_status: TargetStatus,
     pub(super) stats: sysdhardener_core::CaptureStats,
     pub(super) interrupted: bool,
+    pub(super) unknown_syscall: bool,
+    pub(super) executable_version: Option<String>,
+    pub(super) identity: Option<sysdhardener_core::ProcessIdentity>,
 }
 
 impl ObservationResult {
-    pub(super) const fn new(
-        events: Vec<sysdhardener_core::ObservedEvent>,
-        target_status: TargetStatus,
-        stats: sysdhardener_core::CaptureStats,
+    pub(super) fn new(
+        capture: TraceCapture,
         process_tree: sysdhardener_core::CoverageState,
-        interrupted: bool,
-        identity: Option<sysdhardener_core::ProcessIdentity>,
     ) -> Self {
         Self {
-            events,
-            target_status,
-            stats,
+            events: capture.events,
+            target_status: capture.main_status,
+            stats: capture.stats,
             process_tree,
-            interrupted,
-            identity,
+            interrupted: capture.interrupted,
+            unknown_syscall: capture.unknown_syscall,
+            executable_version: capture.executable_version,
+            identity: capture.identity,
         }
+    }
+
+    /// Local metadata fingerprint of the initial executable at its exec stop.
+    /// Absent for attach and when procfs does not expose the executable.
+    #[must_use]
+    pub fn executable_version(&self) -> Option<&str> {
+        self.executable_version.as_deref()
     }
 
     /// How completely the observed process tree was covered.
@@ -73,6 +83,13 @@ impl ObservationResult {
     #[must_use]
     pub const fn interrupted(&self) -> bool {
         self.interrupted
+    }
+
+    /// Full capture encountered a syscall outside the architecture catalog.
+    /// Sticky even when the retention budget is exhausted.
+    #[must_use]
+    pub const fn unknown_syscall(&self) -> bool {
+        self.unknown_syscall
     }
 
     /// Actual observed process identity, when known.

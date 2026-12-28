@@ -1,122 +1,51 @@
-# Seccomp Recommendation Safety Evaluation
+# Seccomp recommendation safety
 
-**Status: production opt-in path implemented; experimental prototype remains
-separate.** Production `SystemCallFilter=`, `SystemCallArchitectures=`, and
-`SystemCallErrorNumber=` output requires explicit CLI opt-in
-(`--seccomp-mode allow-list|deny-list --seccomp-groups ...`) and complete
-structured syscall evidence. The evaluation prototype remains gated behind
-`seccomp-experimental` and always labels its output `ExperimentalOnly` with
-`production_emittable=false`.
+## What the default does
 
-Production requires >=2 merged complete windows, zero dropped/truncated events,
-empty known gaps, structured canonical `syscall` metadata on every event, no
-unknown arguments, known architecture syscalls, a closed systemd group table for
-supported systemd majors 259/262, and valid group/deny-overlap checks. Allow-list
-refuses observed argument-sensitive syscalls because systemd `SystemCallFilter=`
-cannot encode argument predicates; deny-list emits `~groups unobserved dangerous
-syscalls`. Both always emit `SystemCallArchitectures=native` and
-`SystemCallErrorNumber=EPERM`, and `bpf-observe` rejects seccomp mode because
-cgroup sockaddr capture does not cover syscalls.
+The analyzer considers a `SystemCallFilter=~…` deny-list. It selects only
+individual, architecture-known calls from a bounded high-risk set that were
+not observed. It does not automatically expand systemd groups or restrict the
+service to just the calls seen during a trace. If nothing qualifies, it omits
+the filter. `SystemCallArchitectures=native` and `SystemCallErrorNumber=EPERM`
+accompany a filter, never a partial policy. `--emit-config` is still required
+to write a drop-in. The tool does not install or activate it.
 
-## Why seccomp is deferred
+Use `observe --scenario NAME --capture-fixture FILE` with distinct runs of
+the same executable, then `merge-fixtures` and `coverage --fixture FILE`.
+The automatic path requires:
 
-`SystemCallFilter=` is the highest-risk directive in the hardening roadmap.
-Every earlier evidence family (address families, capabilities, filesystem,
-process tree, target status, event loss, kernel/path/device, process/memory/IPC,
-network endpoints, and filesystem types) must already be reliable before a
-seccomp allow-list can be considered. A single trace window only shows the
-syscalls exercised during that window; it does not prove the full lifetime
-syscall set of a service.
+- Independent, nonempty v2 windows covering startup, normal operation,
+  maintenance, recovery and shutdown. Recording a longer normal window does
+  not supply missing scenarios. A label is an operator assertion, not proof.
+- Matching executable identity and version, native capture architecture
+  (x86_64 or aarch64), and matching captured and target systemd major (259 or 262).
+- Complete coverage, no loss, truncation or known gaps, recognized syscall
+  names throughout and no arguments marked unknown. A raw syscall number or
+  a successful observer self-test is not proof of complete argument decoding.
 
-The current observer also decodes a focused syscall subset rather than a
-complete per-architecture syscall stream. Shipping `SystemCallFilter=` from a
-partial stream could silently block a rare code path (error handler, log
-rotation, shutdown, failover) and break the service.
+A refusal to recommend seccomp need not invalidate unrelated evidence.
+Global problems such as event loss still invalidate actionable output.
+`monitor` samples resources, not syscall arguments. The eBPF backend does
+not supply the complete decoded evidence required here either.
 
-## Allow-list vs deny-list approach comparison
+## Explicit policy choices
 
-| Criterion | Allow-list (`SystemCallFilter=@group syscall...`) | Deny-list (`SystemCallFilter=~@group syscall...`) |
-| --- | --- | --- |
-| Security default | Strong: unobserved syscalls are blocked | Weak: only listed syscalls are blocked |
-| Workload compatibility | Low tolerance: any missed syscall breaks the service | High tolerance: unobserved syscalls still work |
-| Evidence requirement | Complete syscall inventory across all workload windows, architectures, and argument branches | Complete high-risk/deny set and argument-sensitive predicates |
-| Syscall groups | Useful as a baseline, but systemd group contents vary by systemd version (SRC-04) | Useful for high-risk categories such as `@privileged` |
-| Argument-sensitive filtering | Required for `clone`/`clone3`/`socket`/`mmap`/`mprotect`/`prctl`/`ioctl`/`fcntl`/`unshare`/`setns`/`seccomp` | Required for predicates that separate safe and unsafe variants of denied syscalls |
-| Failure policy | Must be explicit (`SystemCallErrorNumber=EPERM`/`ENOSYS`, or `SystemCallArchitectures=native`) | Must be explicit; default kernel killing (`SIGSYS`) is unsafe for services |
-| Architecture handling | Per-architecture syscall names and ABI validation; unsupported architectures fail closed | Same; deny set must be mapped per architecture |
-| False-sense of safety | A missing syscall from a trace looks safe but breaks workloads | A missing dangerous syscall leaves it allowed |
-| Recommendation | Preferred long-term target after complete evidence and VM qualification | Useful transitional/experimental comparison and controlled-service evaluation |
+`--seccomp-mode allow-list|deny-list` and `--seccomp-groups @group,...` are
+paired overrides for deliberate group-based assessment. They are not a force
+switch. The explicit path checks multiple windows, supported architecture and
+systemd version, structured evidence and known groups. A deny group that
+contains an observed call is refused. Allow-list assessment refuses observed
+argument-sensitive calls where systemd cannot encode the required predicate.
 
-## Required safety properties for production consideration
+An allow-list can break an unobserved error handler or helper. Changing the
+failure errno to `ENOSYS` can select an entirely different application fallback.
+Neither choice should follow automatically from an absence of events.
 
-1. **Architecture handling:** syscall names must be validated against the
-   target architecture (x86_64 and aarch64 differ; for example legacy `open`
-   exists on x86_64 but not aarch64). Unsupported architectures fail closed.
-   Production candidates must also pin `SystemCallArchitectures=native`.
-2. **Syscall groups:** systemd predefined groups (`@basic-io`,
-   `@system-service`, `@privileged`, `@mount`, `@module`, ...) are
-   version-dependent and must be checked against the pinned systemd version
-   (SRC-04). The prototype accepts only known group names and requires at least
-   one group.
-3. **Argument-sensitive filtering:** syscalls whose semantics depend on
-   arguments (`clone`, `clone3`, `socket`, `mmap`, `mprotect`, `prctl`, `ioctl`,
-   `fcntl`, `unshare`, `setns`, `seccomp`) require explicit argument predicates.
-   Missing predicates cause a typed refusal; plain name-only filters are
-   insufficient.
-4. **Explicit failure policy:** blocked calls must specify
-   `SystemCallErrorNumber=` (`EPERM` or `ENOSYS` are allowed in the prototype).
-   Default `SIGSYS` termination is not accepted.
-5. **Full-window evidence:** complete observation window, no dropped events,
-   complete syscall set, complete argument decoding, and at least two
-   independent windows. A partial syscall set, single window, dropped events,
-   or incomplete argument decoding produces no filter (fail closed).
-6. **VM qualification:** a controlled-service pass/fail matrix across the
-   supported systemd/kernel pairs is required for runtime qualification.
-   `SystemCallFilter=`, `SystemCallArchitectures=`, and `SystemCallErrorNumber=`
-   are implemented behind the explicit opt-in `--seccomp-mode` production
-   path; broader runtime qualification remains tracked as deferred work in
-   `docs/directive-coverage.md`.
+## Before deployment
 
-## Experimental prototype
-
-- Crate API: `sysdhardener_core::seccomp_prototype` (feature `seccomp-experimental`).
-- Example binary: `cargo build --release -p sysdhardener-core --features seccomp-experimental --example seccomp_prototype`.
-- Refusals are typed (`UnsupportedArchitecture`, `IncompleteWindow`,
-  `SingleWindow`, `DroppedEvents`, `PartialSyscallSet`,
-  `IncompleteArgumentDecoding`, `EmptySyscallSet`, `EmptySyscallGroups`,
-  `UnknownSyscall`, `UnknownSyscallGroup`, `MissingArgumentFilter`,
-  `InvalidArgumentFilter`, `InvalidFailurePolicy`).
-- Successful policies carry `PolicyLabel::ExperimentalOnly`,
-  `SystemCallArchitectures=native`, explicit `SystemCallErrorNumber`, validated
-  groups, and `is_production_emittable() == false`.
-- The production analysis pipeline is not wired to this module; tests assert
-  that production `run_analysis_from_fixture` never emits `SystemCallFilter=`.
-
-### Controlled-service evaluation (2026-12-21, Ubuntu 26.04 reference VM, systemd 259.9)
-
-`scripts/vm-seccomp-prototype-eval.sh --disposable-vm <prototype-binary>`:
-
-- Experimental allow-list policy `@basic-io exit_group openat read write` and
-  deny-list policy `~@privileged bpf chroot ... unshare userfaultfd` both
-  passed `systemd-analyze verify`.
-- Refusal cases (`partial_syscall_set`, `single_window`,
-  `unsupported_architecture:riscv64`, `unknown_syscall:open` on aarch64) exited
-  non-zero and emitted no policy.
-- Baseline controlled service: file read/write succeeded and `unshare(CLONE_NEWNET)`
-  succeeded.
-- Service under the experimental deny-list policy: file read/write still
-  succeeded, and `unshare(CLONE_NEWNET)` failed with `EPERM`.
-- Result: `VM_SECCOMP_PROTOTYPE=PASS`. This is prototype evaluation evidence,
-  not production qualification.
-
-## Promotion criteria (not yet met)
-
-- Complete per-architecture syscall observation coverage (no decodable-syscall
-  gaps) with architecture-specific tables.
-- Multiple workload windows (startup, steady state, maintenance, failover,
-  shutdown) and argument-sensitive predicate decoding for all sensitive
-  syscalls.
-- Full VM matrix across supported systemd/kernel pairs proving both normal
-  workload success and blocked-syscall failure.
-- Comparative review of allow-list vs deny-list false-breakage risk before any
-  production output.
+Compare the candidate with independent captures using `validate`. Verify the
+merged unit and exercise normal traffic, upgrades, rotation, failures and clean
+shutdown on a disposable system matching the target. Check both that required
+operations still succeed and that intended denials actually occur. Historical
+[VM results](validation.md) for prior implementations do not qualify a new
+candidate. The old evaluation-only Cargo feature and example are retired.

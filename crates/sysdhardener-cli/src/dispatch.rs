@@ -67,6 +67,10 @@ pub(crate) fn run_command(command: &Commands) -> ExitCode {
             finish(bpf_observe::run_bpf_observe(args))
         }
         Commands::MergeFixtures(args) => finish(cli_merge::run_merge_fixtures(args)),
+        Commands::Features(args) => finish(crate::discovery::features(args)),
+        Commands::Coverage(args) => finish(crate::discovery::coverage(args)),
+        Commands::Monitor(args) => finish(crate::monitor::run(args)),
+        Commands::Validate(args) => finish(crate::validate::run(args)),
         Commands::Doctor(args) => {
             if let Err(message) = args.validate() {
                 return usage_error(&message);

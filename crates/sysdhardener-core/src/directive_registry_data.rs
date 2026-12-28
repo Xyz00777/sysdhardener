@@ -62,8 +62,8 @@ pub(crate) static DIRECTIVES: &[DirectiveSpec] = &[
     d!("RestrictNamespaces", 233, Capabilities, "Parsed namespace flags and nstype show no namespace use; unknown arguments fail closed.", [v("yes", 233)], [], [], false, false),
     d!("RestrictRealtime", 231, Capabilities, "Parsed scheduler policy/priority is non-realtime; unknown values fail closed.", [v("yes", 231)], [], [], false, false),
     d!("RestrictSUIDSGID", 242, Capabilities, "Parsed mode arguments have no SUID/SGID bits; missing modes fail closed.", [v("yes", 242)], [], [], false, false),
-    d!("SystemCallArchitectures", 209, Syscalls, "Emitted as native alongside a produced opt-in seccomp filter.", [v("native", 209)], ["SystemCallFilter"], [], false, true),
-    d!("SystemCallErrorNumber", 209, Syscalls, "Emitted as EPERM alongside a produced opt-in seccomp filter.", [v("EPERM", 209)], ["SystemCallFilter"], [], false, true),
-    d!("SystemCallFilter", 187, Syscalls, "Complete structured multi-window syscall evidence, no loss/gaps/unknown args, supported target.", [v("allow-list", 187), v("deny-list", 187)], ["SystemCallArchitectures", "SystemCallErrorNumber"], [], false, true),
+    d!("SystemCallArchitectures", 209, Syscalls, "Emitted as native alongside a qualified seccomp filter.", [v("native", 209)], ["SystemCallFilter"], [], false, false),
+    d!("SystemCallErrorNumber", 209, Syscalls, "Emitted as EPERM alongside a qualified seccomp filter.", [v("EPERM", 209)], ["SystemCallFilter"], [], false, false),
+    d!("SystemCallFilter", 187, Syscalls, "Complete structured multi-window syscall evidence, no loss/gaps/unknown args, supported target.", [v("allow-list", 187), v("deny-list", 187)], ["SystemCallArchitectures", "SystemCallErrorNumber"], [], false, false),
     d!("UMask", 231, Filesystem, "A single consistent observed process umask from filesystem metadata.", [v("<octal>", 231)], [], [], false, false),
 ];

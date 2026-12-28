@@ -63,11 +63,11 @@ echo "==> building sysdhardener-ebpf (bpfel-unknown-none, build-std=core)"
     RUSTC="${NIGHTLY_BIN}/rustc" \
     RUSTDOC="${NIGHTLY_BIN}/rustdoc" \
     "${NIGHTLY_BIN}/cargo" build \
-      --release \
+      --locked --release \
       --target bpfel-unknown-none \
       -Z build-std=core
 )
 
-OUT="${EBPF_CRATE}/target/bpfel-unknown-none/release/sysdhardener-ebpf"
+OUT="${CARGO_TARGET_DIR:-$EBPF_CRATE/target}/bpfel-unknown-none/release/sysdhardener-ebpf"
 echo "==> artifact: ${OUT}"
 file "${OUT}"

@@ -10,7 +10,8 @@ use aya::maps::MapError;
 use aya::programs::ProgramError;
 
 /// The capabilities required by the cgroup sockaddr eBPF path.
-pub const REQUIRED_BPF_CAPABILITIES: &str = "CAP_BPF and CAP_NET_ADMIN, or CAP_SYS_ADMIN";
+pub const REQUIRED_BPF_CAPABILITIES: &str =
+    "CAP_BPF, CAP_NET_ADMIN and CAP_PERFMON, or CAP_SYS_ADMIN";
 
 /// Typed failure of the loader.
 #[derive(Debug, thiserror::Error)]

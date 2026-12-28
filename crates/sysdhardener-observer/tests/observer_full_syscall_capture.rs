@@ -1,4 +1,4 @@
-//! Opt-in complete syscall capture contract for ptrace observe/attach.
+//! Complete syscall capture contract for ptrace observe/attach.
 
 #![allow(
     clippy::expect_used,
@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use sysdhardener_core::{AddressFamily, CaptureLimits};
 use sysdhardener_observer::{
-    CaptureOptions, observe_command, observe_command_with_limits_and_options,
-    observe_pid_with_limits_and_options,
+    CaptureOptions, observe_command_with_limits_and_options, observe_command_with_status,
+    observe_pid_with_limits,
 };
 
 fn syscall_target() -> std::path::PathBuf {
@@ -25,33 +25,34 @@ fn repeating_target() -> std::path::PathBuf {
 }
 
 #[test]
-fn default_observe_does_not_emit_catalog_syscall_family() {
+fn focused_observe_does_not_emit_catalog_syscall_family() {
     let mut command = Command::new(syscall_target());
-    let events = observe_command(&mut command).expect("default observe succeeds");
-    assert!(
-        !events
-            .iter()
-            .any(|event| event.address_family() == AddressFamily::Other("syscall")),
-        "default capture must keep the focused event set"
-    );
-}
-
-#[test]
-fn opt_in_observe_captures_complete_catalog_syscalls_with_metadata() {
-    let mut command = Command::new(syscall_target());
-    let result = observe_command_with_limits_and_options(
+    let events = observe_command_with_limits_and_options(
         &mut command,
         CaptureLimits::default(),
         None,
         CaptureOptions {
-            capture_all_syscalls: true,
+            capture_all_syscalls: false,
         },
     )
-    .expect("full capture succeeds");
+    .expect("focused observe succeeds")
+    .into_events();
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.address_family() == AddressFamily::Other("syscall")),
+        "focused capture must keep the focused event set"
+    );
+}
+
+#[test]
+fn default_observe_captures_complete_catalog_syscalls_with_metadata() {
+    let mut command = Command::new(syscall_target());
+    let result = observe_command_with_status(&mut command).expect("full capture succeeds");
     let events = result.events();
     let names: std::collections::BTreeSet<&str> =
         events.iter().filter_map(|event| event.syscall()).collect();
-    for expected in ["read", "brk", "close", "socket"] {
+    for expected in ["read", "brk", "close", "socket", "exit_group"] {
         assert!(
             names.contains(expected),
             "missing syscall {expected}; got {names:?}"
@@ -68,7 +69,7 @@ fn opt_in_observe_captures_complete_catalog_syscalls_with_metadata() {
 }
 
 #[test]
-fn opt_in_attach_captures_catalog_syscalls() {
+fn default_attach_captures_catalog_syscalls() {
     let mut target = Command::new(repeating_target())
         .stdout(Stdio::null())
         .spawn()
@@ -76,14 +77,7 @@ fn opt_in_attach_captures_catalog_syscalls() {
     std::thread::sleep(Duration::from_millis(150));
     let pid = i32::try_from(target.id()).expect("pid fits i32");
     let limits = CaptureLimits::default().with_duration(Some(Duration::from_millis(500)));
-    let result = observe_pid_with_limits_and_options(
-        pid,
-        limits,
-        CaptureOptions {
-            capture_all_syscalls: true,
-        },
-    )
-    .expect("full attach succeeds");
+    let result = observe_pid_with_limits(pid, limits).expect("full attach succeeds");
     let _ = target.kill();
     let _ = target.wait();
     assert!(

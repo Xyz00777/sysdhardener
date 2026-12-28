@@ -96,12 +96,6 @@ mod schema;
 mod seccomp_findings;
 mod seccomp_production;
 mod seccomp_production_model;
-#[cfg(feature = "seccomp-experimental")]
-pub mod seccomp_prototype;
-#[cfg(feature = "seccomp-experimental")]
-mod seccomp_prototype_model;
-#[cfg(feature = "seccomp-experimental")]
-mod seccomp_prototype_tables;
 mod sink_outcome;
 mod sinks;
 mod sinks_render;
@@ -168,7 +162,7 @@ pub use filesystem_lifecycle::{
 pub use finding::{
     Finding, recommend_ambient_capabilities_finding, recommend_capability_bounding_set_finding,
 };
-pub use fixture::{AddressFamily, CoverageQuality, EventOutcome, Fixture};
+pub use fixture::{AddressFamily, BpfCollection, CoverageQuality, EventOutcome, Fixture};
 pub use fixture_event_source::FixtureEventSource;
 pub use fixture_merge::merge_fixtures;
 pub use fixture_parse::{parse_fixture, parse_fixture_v1, parse_fixture_v2};

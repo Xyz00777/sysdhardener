@@ -2,8 +2,20 @@
 
 use sysdhardener_bpf_loader::{AvailabilityCode, PreflightInput, preflight};
 
-const PROGRAMS: [&str; 8] = [
-    "bind4", "bind6", "connect4", "connect6", "sendmsg4", "sendmsg6", "recvmsg4", "recvmsg6",
+const PROGRAMS: [&str; 13] = [
+    "sys_enter",
+    "sys_exit",
+    "task_fork",
+    "task_exec",
+    "task_exit",
+    "bind4",
+    "bind6",
+    "connect4",
+    "connect6",
+    "sendmsg4",
+    "sendmsg6",
+    "recvmsg4",
+    "recvmsg6",
 ];
 
 const fn ready(architecture: &str) -> PreflightInput<'_> {
@@ -12,10 +24,10 @@ const fn ready(architecture: &str) -> PreflightInput<'_> {
         object_readable: true,
         object_valid: true,
         programs: &PROGRAMS,
-        maps: &["EVENTS"],
+        maps: &["EVENTS", "CONTROL", "LOST"],
         cgroup_is_directory: true,
         cgroup_fs_magic: 0x6367_7270,
-        effective_capabilities: (1 << 39) | (1 << 12),
+        effective_capabilities: (1 << 39) | (1 << 12) | (1 << 38),
     }
 }
 
@@ -100,8 +112,8 @@ fn preflight_refuses_missing_capabilities() {
 }
 
 #[test]
-fn preflight_accepts_capability_pair_or_admin_and_all_pass() {
-    for caps in [(1_u64 << 39) | (1_u64 << 12), 1_u64 << 21] {
+fn preflight_accepts_capability_triple_or_admin_and_all_pass() {
+    for caps in [(1_u64 << 39) | (1_u64 << 12) | (1_u64 << 38), 1_u64 << 21] {
         let report = preflight(&PreflightInput {
             effective_capabilities: caps,
             ..ready("aarch64")

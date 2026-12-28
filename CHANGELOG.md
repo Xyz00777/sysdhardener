@@ -1,13 +1,24 @@
 # Changelog
 
+## [0.13.0]
+
+- Add `features`, `monitor`, `coverage` and `validate`, runtime observer diagnostics and workload-specific hardening reviews. Collect service resource samples without a separate switch.
+- Enable the eBPF CLI by default. Retire the separate seccomp prototype, its example and its Cargo feature; use the production evidence checks.
+- Size the eBPF ring against available memory, poll for activity, and preserve transport loss counters on replay. Capture selected masked syscall flags without copying arbitrary argument data.
+- Record the running system manager's BPF framework flag. Distinguish missing build support from unverified enforcement in network hardening reviews.
+- Keep policy application outside the tool. `--emit-config` requests a file only; it never changes the running unit.
+
+## [0.12.1]
+
+- Gate publication on CI and checks of the packaged binaries, SBOMs, signatures and provenance. Add a dry run and recovery for incomplete releases without moving existing tags.
+- Check target ABI, static linking, version and eBPF integrity; exercise packaged CLIs on GNU, musl and emulated ARM64.
+- Replace the SIGTERM test's fixed startup delay with fixture readiness. Add Nix and distribution packaging and document verification and rollback.
+
 ## [0.12.0]
 
 - Complete hardening-states roadmap phases 0-5: output-run manifest/invalidation, strict `--require-actionable` exit 6, capture provenance/window merging, directive registry/inventory, offline unit audit and candidate guard, `doctor`/`explain`, extended SD/EXT/NET/PRIV/RES assessments, policy profiles/baselines/exceptions/drift, report formats (Markdown/HTML/SARIF/NixOS/JSON), history/fleet commands, and VM qualification matrices.
 - Add live observer metadata for fd/inheritance, errno/denied, socket-unit correlation, mount target/remount, mmap path/protection, and endpoint rotation/DNS uncertainty.
 - Add real-service VM qualification (`vm-real-services-matrix.sh`): nginx normal/maintenance captures with reload and log rotation, Redis attach/audit, OpenSSH handshake capture, and socket/timer activation with trigger audit discovery.
-- Add read-only CI integration wrapper (`scripts/ci-gate.sh`), CI/SARIF/drift threat guidance, `completions` and `man` commands, per-user unit audit (`--user`), socket/timer trigger discovery, `audit --diff`, and workload-coverage reporting.
-- Harden file inputs and outputs with safe single-handle reads, symlink/non-regular-file refusal for data artifacts, atomic private baseline/man writes, `O_NOFOLLOW` trace files, and expanded URL/environment/path credential redaction.
-- Expand fuzzing to parser, decoder, baseline JSON, policy comparison, and report rendering targets (60s per target locally), add a 1M-event deterministic soak script/workflow, and run the experimental seccomp prototype VM evaluation.
 - Bump release metadata to 0.12.0 and prepare release qualification for `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-gnu`: package completions/man pages and per-target SBOMs, verify artifacts with `scripts/check-release-qualification.py`, and add cross-target build/runtime smoke coverage (`scripts/test-cross-targets.sh`, qemu-aarch64 arm64 base rootfs, static musl host smoke).
 - Add `scripts/ci-gate.sh` CI wrapper and integration threat guidance; add `completions`/`man` CLI commands; support per-user unit audit (`audit --user`), template/instance and explicit `TriggeredBy=` trigger discovery with mismatch reporting, `audit --diff`, and workload-coverage reporting.
 - Harden file inputs and outputs (symlink/non-regular refusal, bounded single-handle reads, atomic private baseline/man writes, `O_NOFOLLOW` trace output) and add URL/environment/path credential redaction tests.

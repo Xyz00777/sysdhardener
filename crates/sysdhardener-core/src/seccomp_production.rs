@@ -1,11 +1,17 @@
-//! Production seccomp policy derivation (explicit opt-in only).
+//! Production seccomp policy derivation.
 //!
-//! The experimental prototype remains separate and non-production. This
-//! module derives `SystemCallFilter=`, `SystemCallArchitectures=native`, and
+//! Derives `SystemCallFilter=`, `SystemCallArchitectures=native`, and
 //! `SystemCallErrorNumber=EPERM` from complete structured syscall evidence for
 //! both allow-list and deny-list modes, with typed fail-closed refusals.
 
 use crate::fixture::Fixture;
+
+mod automatic;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "internal gate shared by sibling analysis modules"
+)]
+pub(super) use automatic::automatic_policy;
 
 pub use crate::seccomp_production_model::{
     SeccompMode, SeccompPolicy, SeccompRefusal, SeccompRequest,
@@ -54,6 +60,10 @@ fn group_contains(group: &str, syscall: &str) -> bool {
 pub fn derive_seccomp_policy(
     request: &SeccompRequest<'_>,
 ) -> Result<SeccompPolicy, SeccompRefusal> {
+    derive(request, false)
+}
+
+fn derive(request: &SeccompRequest<'_>, automatic: bool) -> Result<SeccompPolicy, SeccompRefusal> {
     if !matches!(request.architecture, "x86_64" | "aarch64") {
         return Err(SeccompRefusal::UnsupportedArchitecture(
             request.architecture.to_owned(),
@@ -85,7 +95,7 @@ pub fn derive_seccomp_policy(
     if request.observed_syscalls.is_empty() {
         return Err(SeccompRefusal::EmptySyscallSet);
     }
-    if request.groups.is_empty() {
+    if !automatic && request.groups.is_empty() {
         return Err(SeccompRefusal::EmptySyscallGroups);
     }
     for group in request.groups {
@@ -94,7 +104,7 @@ pub fn derive_seccomp_policy(
         }
     }
     for syscall in request.observed_syscalls {
-        if !crate::syscall_known_for_arch(request.architecture, syscall) {
+        if syscall.is_empty() || !crate::syscall_known_for_arch(request.architecture, syscall) {
             return Err(SeccompRefusal::UnknownSyscall(syscall.clone()));
         }
     }
@@ -139,6 +149,9 @@ pub fn derive_seccomp_policy(
                 .cloned()
                 .chain(dangerous.map(|n| (*n).to_owned()))
                 .collect();
+            if tokens.is_empty() {
+                return Err(SeccompRefusal::EmptySyscallSet);
+            }
             format!("~{}", tokens.join(" "))
         }
     };
@@ -164,6 +177,25 @@ pub fn derive_seccomp_from_fixture(
     groups: &[String],
     systemd_version: u32,
 ) -> Result<SeccompPolicy, SeccompRefusal> {
+    from_fixture(fixture, architecture, mode, groups, systemd_version, false)
+}
+
+fn from_fixture(
+    fixture: &Fixture,
+    architecture: &str,
+    mode: SeccompMode,
+    groups: &[String],
+    systemd_version: u32,
+    automatic: bool,
+) -> Result<SeccompPolicy, SeccompRefusal> {
+    if fixture
+        .capture_architecture()
+        .is_some_and(|arch| arch != architecture)
+    {
+        return Err(SeccompRefusal::UnsupportedArchitecture(
+            architecture.to_owned(),
+        ));
+    }
     let mut observed: Vec<String> = Vec::new();
     let mut complete = true;
     let mut args_complete = true;
@@ -174,18 +206,21 @@ pub fn derive_seccomp_from_fixture(
         }
         args_complete &= !event.args_unknown();
     }
-    derive_seccomp_policy(&SeccompRequest {
-        architecture,
-        mode,
-        groups,
-        observed_syscalls: &observed,
-        complete_window: fixture.coverage() == crate::CoverageQuality::Complete,
-        syscall_set_complete: complete,
-        argument_decoding_complete: args_complete,
-        windows_evaluated: fixture.windows_evaluated(),
-        dropped_events: fixture.dropped_events(),
-        truncated: fixture.truncated(),
-        known_gaps: fixture.known_gaps(),
-        systemd_version,
-    })
+    derive(
+        &SeccompRequest {
+            architecture,
+            mode,
+            groups,
+            observed_syscalls: &observed,
+            complete_window: fixture.coverage() == crate::CoverageQuality::Complete,
+            syscall_set_complete: complete,
+            argument_decoding_complete: args_complete,
+            windows_evaluated: fixture.windows_evaluated(),
+            dropped_events: fixture.dropped_events(),
+            truncated: fixture.truncated(),
+            known_gaps: fixture.known_gaps(),
+            systemd_version,
+        },
+        automatic,
+    )
 }

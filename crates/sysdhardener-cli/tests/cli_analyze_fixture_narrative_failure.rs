@@ -186,13 +186,16 @@ fn binary_surface_exposes_no_auto_apply_or_install_command() {
     assert_eq!(help.code, Some(0), "stderr: {}", help.stderr);
     let names = subcommand_names(&help.stdout);
     let mut expected = vec!["analyze-fixture", "observe", "attach", "merge-fixtures"];
-    // The eBPF observation mode is compiled only when the feature is
-    // enabled; the default binary does not carry it.
+    // Minimal builds may disable the default loader.
     if cfg!(feature = "bpf-observe") {
         expected.insert(3, "bpf-observe");
     }
     expected.extend([
         "doctor",
+        "features",
+        "coverage",
+        "monitor",
+        "validate",
         "explain",
         "audit",
         "report",

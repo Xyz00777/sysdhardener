@@ -25,7 +25,7 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]] || ! systemd-detect-virt --vm --quiet; then
   exit 2
 fi
 binary=$(realpath -- "$2")
-host_major=$(systemctl --version | head -n1 | awk '{print $2}')
+host_major=$(systemctl --version | awk 'NR == 1 {print $2}')
 [[ -x $binary ]]
 for tool in nginx redis-server redis-cli memcached psql sshd ssh ssh-keygen python3 curl ss systemctl systemd-analyze timeout runuser useradd; do
   command -v "$tool" >/dev/null
@@ -89,10 +89,11 @@ trap 'exit 143' TERM
 
 {
   uname -r
-  systemctl --version | head -n1
+  systemctl --version | sed -n '1p'
   nginx -v 2>&1
   redis-server --version
-  memcached -h 2>&1 | head -1
+  # Drain the full help text so pipefail cannot turn SIGPIPE into a failed run.
+  memcached -h 2>&1 | sed -n '1p'
   "$pg_bin/postgres" --version
   sshd -V 2>&1 || true
   python3 --version

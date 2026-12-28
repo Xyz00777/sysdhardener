@@ -15,7 +15,7 @@ behavior are tested through the shared registry and policy gate semantics.
 | `ProtectProc`, `ProcSubset` | No other-process/non-PID `/proc` access | Observed `/proc/<pid>` or non-PID access suppresses | Missing filesystem evidence suppresses |
 | `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `MemoryDenyWriteExecute` | Parsed safe arguments | Unknown/truncated arguments or JIT executable mappings fail closed | Incomplete argument decoding suppresses |
 | `PrivateIPC`, `RemoveIPC`, `PrivateUsers`, `RestrictFileSystems` | No IPC use; complete fstype metadata | Missing metadata, conflicting `PrivateUsers`+`RestrictFileSystems`, or unresolved external dependency blocks | Missing fstype/namespace evidence suppresses |
-| `SystemCallFilter`, `SystemCallArchitectures`, `SystemCallErrorNumber` | Complete multi-window independent evidence with explicit opt-in | Sing/overlapping windows, dropped events, sensitive allow-list, deny overlap, or unknown group refuses | Experimental prototype never enters production output |
+| `SystemCallFilter`, `SystemCallArchitectures`, `SystemCallErrorNumber` | Qualified independent scenarios or explicit mode/group assessment | Single/overlapping windows, dropped events, sensitive allow-list, deny overlap, or unknown group refuses | Automatic assessment never selects an allow-list |
 
 Regression tests live in `directive_registry_contract`,
 `unit_policy_tests`, `phase3_regression_matrix`, `phase4_assessment_tests`,

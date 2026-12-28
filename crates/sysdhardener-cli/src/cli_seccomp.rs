@@ -1,4 +1,4 @@
-//! Opt-in seccomp CLI flags shared by analysis and live commands.
+//! Explicit overrides for the automatic, evidence-gated seccomp assessment.
 
 use sysdhardener_core::{SeccompMode, SeccompOptions};
 
@@ -9,7 +9,7 @@ pub struct SeccompFlags {
     #[arg(
         long = "seccomp-mode",
         value_name = "MODE",
-        help = "Opt in to production seccomp derivation: allow-list or deny-list."
+        help = "Override automatic deny-list assessment: allow-list or deny-list (requires groups)."
     )]
     pub mode: Option<String>,
 

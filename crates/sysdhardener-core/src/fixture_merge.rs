@@ -107,7 +107,15 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
     check_unique_event_ids(&events)?;
 
     let capture_kernel_version = shared(fixtures, |fixture| fixture.capture_kernel_version.clone());
-    let capture_systemd_version = shared(fixtures, |fixture| fixture.capture_systemd_version);
+    // A shared capture version must not silently become the fallback target
+    // when the input windows explicitly disagree about deployment.
+    let capture_systemd_version = shared(fixtures, |fixture| fixture.capture_systemd_version)
+        .filter(|_| {
+            shared(fixtures, |fixture| {
+                fixture.resolved_target_systemd_version(None)
+            })
+            .is_some()
+        });
     let target_systemd_version = shared(fixtures, |fixture| fixture.target_systemd_version);
     let executable = shared(fixtures, |fixture| fixture.executable.clone());
     let executable_version = shared(fixtures, |fixture| fixture.executable_version.clone());
@@ -128,6 +136,9 @@ pub fn merge_fixtures(fixtures: &[Fixture]) -> Result<Fixture, Error> {
         seen_events,
         dropped_events,
         truncated,
+        capture_architecture: shared(fixtures, |fixture| fixture.capture_architecture.clone()),
+        manager_bpf_framework: shared(fixtures, Fixture::manager_bpf_framework),
+        bpf_collection: first.bpf_collection.filter(|_| fixtures.len() == 1),
         capture_kernel_version,
         capture_systemd_version,
         target_systemd_version,

@@ -25,7 +25,41 @@ fn doctor_reports_text_and_json_and_fails_when_tools_missing() {
     assert!(report.get("visibility").is_some());
     assert!(report.get("backends").is_some());
     assert!(report.get("tools").is_some());
+    assert!(matches!(
+        report
+            .get("host_manager_bpf_framework")
+            .and_then(serde_json::Value::as_str),
+        Some("unknown" | "disabled" | "build_present_enforcement_unverified")
+    ));
     assert!(report.get("suppression_reasons").is_some());
+    let probe = report.get("observer_probe").expect("automatic self-test");
+    let expected = probe
+        .get("expected")
+        .and_then(serde_json::Value::as_array)
+        .expect("expected syscalls");
+    let observed = probe
+        .get("observed")
+        .and_then(serde_json::Value::as_array)
+        .expect("delivered syscalls");
+    let gaps = probe
+        .get("known_gaps")
+        .and_then(serde_json::Value::as_array)
+        .expect("runtime gaps");
+    for syscall in ["socketpair", "getsockname", "getpeername", "setpriority"] {
+        let name = serde_json::json!(syscall);
+        assert!(expected.contains(&name));
+        assert_ne!(observed.contains(&name), gaps.contains(&name));
+    }
+    assert!(
+        observed.contains(&serde_json::json!("socketpair")),
+        "real ptrace probe: {probe}"
+    );
+    let text = Command::new(binary_path())
+        .arg("doctor")
+        .output()
+        .expect("doctor text");
+    assert!(String::from_utf8_lossy(&text.stdout).contains("observer_probe: "));
+    assert!(String::from_utf8_lossy(&text.stdout).contains("host_manager_bpf_framework: "));
 
     let missing = Command::new(binary_path())
         .args(["doctor", "--json"])

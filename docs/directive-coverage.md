@@ -47,13 +47,51 @@ authorizes output.
 | `IPAddressDeny=` | Implemented; endpoint-gated | Emitted as `any` alongside `IPAddressAllow=` when endpoint evidence is complete and non-wildcard. | v235+ | Unknown, missing, wildcard, or mismatched endpoints suppress both IP directives. |
 | `PrivateNetwork=` | Implemented; usage-gated | No active `AF_INET`/`AF_INET6`/`AF_NETLINK`/`AF_PACKET` event; unknown families suppress. | v1+ | `AF_UNIX`-only and capability/filesystem events retain the candidate. |
 | `RestrictFileSystems=` | Implemented; metadata-gated | Every active filesystem event carries captured `fstype` metadata mapped to a known filesystem type. | v250+ | Path-only or unknown filesystem-type metadata suppresses the candidate. When emitted, PrivateUsers= is withheld because systemd 259 fails BPF map creation when both are combined. |
-| `SystemCallFilter=` | Implemented; explicit opt-in production path | `--seccomp-mode allow-list|deny-list` plus `--seccomp-groups`; requires complete structured syscall evidence, >=2 merged windows, no loss/gaps/unknown args, known architecture syscalls, supported systemd major (259/262), valid groups, and deny-group overlap checks. Allow-list refuses observed argument-sensitive syscalls (`ArgumentPredicateNotEmittable`); deny-list refuses selected groups overlapping observed syscalls. | v187+ (target gate) | Experimental prototype remains behind `seccomp-experimental`; production output requires the explicit opt-in flags. |
-| `SystemCallArchitectures=` | Implemented; explicit opt-in production path | Emitted as `native` alongside a produced `SystemCallFilter=` candidate. | v209+ (target gate) | Only emitted with the opt-in production seccomp path. |
-| `SystemCallErrorNumber=` | Implemented; explicit opt-in production path | Emitted as `EPERM` alongside a produced `SystemCallFilter=` candidate. | v209+ (target gate) | Only emitted with the opt-in production seccomp path. |
+| `SystemCallFilter=` | Evidence-gated | Automatic individual deny-list for [qualified scenarios](seccomp-evaluation.md); explicit mode and group overrides require complete structured evidence. | v187+ (target gate) | Only assessed for systemd 259/262. |
+| `SystemCallArchitectures=` | Evidence-gated | Emitted as `native` alongside a produced `SystemCallFilter=` candidate. | v209+ (target gate) | Never emitted alone. |
+| `SystemCallErrorNumber=` | Evidence-gated | Emitted as `EPERM` alongside a produced `SystemCallFilter=` candidate. | v209+ (target gate) | Never emitted alone. |
 
 No other directives are currently planned. Deferred and non-derivable groups
 remain listed below; moving any into the implemented table requires an
 observation mapping, compatibility gate, output tests, and runtime validation.
+
+## Review-only settings and values
+
+`features --json` lists the `hardening_review` entries separately from the
+directive registry. `explain` relates them to the fixture and target version.
+An observed bind, for example, does not establish that the service rather
+than a socket unit should own the listener.
+
+**Check the manager build as well as its version.** On Ubuntu 24.04.5,
+`systemctl --version` reported `-BPF_FRAMEWORK`. `systemd-analyze verify`
+accepted `SocketBindDeny=any` and `RestrictNetworkInterfaces=~lo`, but a
+service could still bind and send loopback traffic. The separate `bpf-observe`
+loader worked on the same kernel. Successful observation and unit parsing
+therefore do not demonstrate enforcement. Test the actual service's permitted
+and denied operations before relying on these settings.
+
+`doctor` reads `Features` from the running system manager, not the installed
+`systemctl` client. Live captures store `manager_bpf_framework` when the
+manager reports one unambiguous signed flag. `explain` uses that flag only
+for a matching capture and target systemd major; it never probes the replay
+host for a replacement. A missing, conflicting or mismatched flag leaves
+these three reviews blocked as `bpf_framework_unknown`. An explicit negative
+flag gives `bpf_framework_disabled`. A positive flag means
+`build_present_enforcement_unverified`, not that the kernel or unit enforces
+the restriction. Version requirements still apply independently.
+
+| Review area | Settings | Check before proposing a change |
+| --- | --- | --- |
+| Network | `SocketBindAllow`, `SocketBindDeny`, `RestrictNetworkInterfaces`, `RestrictAddressFamilies=~` | Socket activation, ephemeral ports, inherited FDs and failover routes |
+| Paths | `NoExecPaths`, `ExecPaths`, `InaccessiblePaths` | Interpreters, loaders, mappings and path aliases |
+| Process security | `SystemCallLog`, `NoNewPrivileges`, `PrivatePIDs`, `ProtectProc=noaccess`, `PrivateUsers=identity` | Privileged helpers, process discovery, namespace support and audit volume |
+| Isolation | `PrivateTmp=disconnected`, `ProtectControlGroups=strict` or `private`, `ProtectHostname=private`, `PrivateMounts`, `MountAPIVFS` | Shared state, delegation, mount propagation and API filesystems |
+| Managed directories | `StateDirectory`, `CacheDirectory`, `RuntimeDirectory`, `LogsDirectory` and their `Mode` settings | Ownership, ACLs, migration, retention and cleanup on stop |
+
+`monitor` reports resource guidance separately: `MemoryHigh`, `MemoryMax`,
+`MemorySwapMax`, `TasksMax`, `CPUQuota`, `CPUWeight`, `IOWeight`, `LimitNOFILE`,
+`LimitCORE`, `LimitMEMLOCK`, `OOMPolicy` and `IPAccounting`. A sampled peak is
+not a safe ceiling. A cgroup peak can include activity before monitoring began.
 
 ## Not safely derivable from syscall observation alone
 

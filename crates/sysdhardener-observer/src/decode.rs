@@ -119,9 +119,11 @@ pub fn decode_syscall_indexed_fs(
     };
     let syscall_name: &str = match syscall {
         SyscallNumber::Socket => "socket",
+        SyscallNumber::SocketPair => "socketpair",
         SyscallNumber::Connect => "connect",
         SyscallNumber::Bind => "bind",
         SyscallNumber::Accept => "accept",
+        SyscallNumber::Accept4 => "accept4",
         SyscallNumber::SendTo => "sendto",
         SyscallNumber::RecvFrom => "recvfrom",
         SyscallNumber::GetSockName => "getsockname",

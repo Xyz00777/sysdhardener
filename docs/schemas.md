@@ -23,6 +23,9 @@ the input boundary and map to exit code 3.
 | `dropped_events` | integer | yes | v1: must not exceed `seen_events`. v2: may exceed it after a live capture budget drops events. |
 | `truncated` | boolean | v2 yes | A capture budget truncated the window. Defaults to `false` when omitted on input. |
 | `capture_kernel_version` | string | no | Observed kernel release captured with the fixture, if available. |
+| `capture_architecture` | string | no | Capture ABI, e.g. `x86_64` or `aarch64`. Absent or mixed architecture is not evidence for automatic syscall filtering. |
+| `manager_bpf_framework` | boolean | no | Signed BPF-framework state reported by the running system manager at capture time, when unambiguous. |
+| `bpf_collection` | object | no | v2 single-window eBPF transport counters (`ring_bytes`, `received_records`, `kernel_dropped_records`). Not carried across merges. |
 | `capture_systemd_version` | integer | no | Observed systemd major version captured with the fixture, if available. |
 | `target_systemd_version` | integer | no | Explicit target systemd major version selected by the operator, if any. |
 | `executable` | string | no | Observed target executable path/name, when recorded. |
@@ -73,6 +76,7 @@ The JSON report is output-only and is written with `--json`. This build emits
 | `event_loss` | object | yes | Captured and dropped event counts, plus capture truncation. |
 | `coverage` | array | yes | Per-domain evidence coverage. |
 | `findings` | array | yes | Provisional findings. |
+| `bpf_collection` | object | no | Single-window eBPF transport counters (`ring_bytes`, `received_records`, `kernel_dropped_records`), when captured by eBPF. |
 | `capture_kernel_version` | string or null | no | Observed kernel release captured with the evidence, if available. |
 | `capture_systemd_version` | integer or null | no | Observed systemd major version captured with the evidence, if available. |
 | `target_systemd_version` | integer or null | no | Explicit target systemd major version used for compatibility, if any. |

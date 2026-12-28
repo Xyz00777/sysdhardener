@@ -47,12 +47,17 @@ pub(crate) mod cli_ops;
 pub(crate) mod cli_policy;
 pub(crate) mod cli_seccomp;
 pub(crate) mod compat_warn;
+pub(crate) mod discovery;
 pub(crate) mod dispatch;
 pub(crate) mod finalize;
 pub(crate) mod fixture_runner;
+pub(crate) mod hardening_review;
 pub(crate) mod live_capture;
 pub(crate) mod live_modes;
 pub(crate) mod live_outcome;
+pub(crate) mod manager_build;
+pub(crate) mod monitor;
+pub(crate) mod observer_probe;
 pub(crate) mod outcome_map;
 pub(crate) mod run_audit;
 pub(crate) mod run_doctor;
@@ -65,9 +70,14 @@ pub(crate) mod target_status;
 pub(crate) mod tracing_init;
 pub(crate) mod unit_runtime;
 pub(crate) mod unit_verify;
+pub(crate) mod validate;
 
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // Keep the disposable probe out of the public command/man-page surface.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("__observer-probe")) {
+        return observer_probe::run_child();
+    }
     dispatch::parse_and_run()
 }

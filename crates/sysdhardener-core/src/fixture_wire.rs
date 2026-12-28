@@ -29,6 +29,12 @@ pub(crate) struct FixtureWireV1 {
     #[serde(default)]
     pub(crate) truncated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) capture_architecture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) manager_bpf_framework: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bpf_collection: Option<crate::BpfCollection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) capture_kernel_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) capture_systemd_version: Option<u32>,

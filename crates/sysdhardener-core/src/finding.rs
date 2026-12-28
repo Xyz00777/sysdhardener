@@ -153,7 +153,30 @@ impl Finding {
     /// Whether this finding is advisory-only and never emitted as a setting.
     #[must_use]
     pub fn is_advisory(&self) -> bool {
-        self.directive == crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE
+        !self.evidence_sufficient
+            || self.directive == crate::capability::AMBIENT_CAPABILITIES_DIRECTIVE
+    }
+
+    /// Require companion settings even when a caller projects a subset.
+    pub(crate) fn can_emit(&self, findings: &[Self]) -> bool {
+        let eligible = |f: &Self| !f.is_advisory() && f.systemd_compatibility().is_supported();
+        let has = |name| {
+            findings
+                .iter()
+                .any(|f| f.directive() == name && eligible(f))
+        };
+        eligible(self)
+            && match self.directive() {
+                "IPAddressDeny" | "IPAddressAllow" => has("IPAddressDeny") && has("IPAddressAllow"),
+                "DevicePolicy" | "DeviceAllow" => has("DevicePolicy") && has("DeviceAllow"),
+                "SystemCallFilter" | "SystemCallArchitectures" | "SystemCallErrorNumber" => {
+                    has("SystemCallFilter")
+                        && has("SystemCallArchitectures")
+                        && has("SystemCallErrorNumber")
+                }
+                "ReadWritePaths" => has("ProtectSystem") || has("ProtectHome"),
+                _ => true,
+            }
     }
 
     /// Tri-state compatibility with the resolved host systemd version.

@@ -174,6 +174,9 @@ pub struct Fixture {
     pub(crate) seen_events: u32,
     pub(crate) dropped_events: u32,
     pub(crate) truncated: bool,
+    pub(crate) capture_architecture: Option<String>,
+    pub(crate) manager_bpf_framework: Option<bool>,
+    pub(crate) bpf_collection: Option<BpfCollection>,
     pub(crate) capture_kernel_version: Option<String>,
     pub(crate) capture_systemd_version: Option<u32>,
     pub(crate) target_systemd_version: Option<u32>,
@@ -229,7 +232,7 @@ impl Fixture {
     }
 
     /// Number of events the observer reports were dropped.
-    /// The boundary guarantees `dropped_events() <= seen_events()`.
+    /// In v2, dropped records may outnumber retained events.
     #[must_use]
     pub const fn dropped_events(&self) -> u32 {
         self.dropped_events
@@ -239,5 +242,35 @@ impl Fixture {
     #[must_use]
     pub fn events(&self) -> &[ObservedEvent] {
         &self.events
+    }
+}
+
+/// Transport counters for one eBPF window. Entry/exit records are separate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BpfCollection {
+    /// Capacity of the kernel ring in bytes.
+    pub ring_bytes: u32,
+    /// Frames consumed before decoding and pairing.
+    pub received_records: u64,
+    /// Failed kernel reservations, not a count of distinct syscalls.
+    pub kernel_dropped_records: u64,
+}
+
+impl Fixture {
+    /// Attach transport counters without allowing loss to be hidden on replay.
+    #[must_use]
+    pub fn with_bpf_collection(mut self, counters: BpfCollection) -> Self {
+        self.bpf_collection = Some(counters);
+        let lost = u32::try_from(counters.kernel_dropped_records).unwrap_or(u32::MAX);
+        self.dropped_events = self.dropped_events.max(lost);
+        self.truncated |= lost > 0;
+        self.coverage = CoverageQuality::Degraded;
+        self
+    }
+
+    /// Single-window transport counters, not meaningful across merged captures.
+    #[must_use]
+    pub const fn bpf_collection(&self) -> Option<BpfCollection> {
+        self.bpf_collection
     }
 }

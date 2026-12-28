@@ -26,6 +26,7 @@ pub struct Report<'a> {
     schema_version: SchemaVersion,
     findings: &'a [Finding],
     pub(crate) capture_kernel_version: Option<&'a str>,
+    pub(crate) bpf_collection: Option<crate::BpfCollection>,
     pub(crate) capture_systemd_version: Option<u32>,
     pub(crate) target_systemd_version: Option<u32>,
     pub(crate) privilege_transitions: &'a [crate::PrivilegeTransition],
@@ -49,6 +50,7 @@ impl<'a> Report<'a> {
         Self {
             schema_version: SchemaVersion::v2_report(),
             findings: &[],
+            bpf_collection: None,
             capture_kernel_version: None,
             capture_systemd_version: None,
             target_systemd_version: None,
@@ -73,6 +75,7 @@ impl<'a> Report<'a> {
         Self {
             schema_version: SchemaVersion::v2_report(),
             findings,
+            bpf_collection: None,
             capture_kernel_version: None,
             capture_systemd_version: None,
             target_systemd_version: None,
@@ -109,6 +112,7 @@ impl<'a> Report<'a> {
         Self {
             schema_version: SchemaVersion::v2_report(),
             findings,
+            bpf_collection: None,
             capture_kernel_version,
             capture_systemd_version,
             target_systemd_version,
@@ -239,6 +243,8 @@ struct ReportWireV2<'a> {
     event_loss: EventLoss,
     coverage: &'a [EvidenceDomainStatus],
     findings: &'a [Finding],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bpf_collection: Option<crate::BpfCollection>,
     capture_kernel_version: Option<&'a str>,
     capture_systemd_version: Option<u32>,
     target_systemd_version: Option<u32>,
@@ -273,6 +279,7 @@ pub fn serialize_report_v2(report: &Report<'_>) -> Result<Vec<u8>, Error> {
         event_loss: report.event_loss,
         coverage: report.coverage,
         findings: report.findings,
+        bpf_collection: report.bpf_collection,
         capture_kernel_version: report.capture_kernel_version,
         capture_systemd_version: report.capture_systemd_version,
         target_systemd_version: report.target_systemd_version,

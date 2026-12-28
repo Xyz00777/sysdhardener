@@ -33,11 +33,15 @@ pub(super) fn socket_fd_arg(syscall: SyscallNumber, arg0: u64) -> Option<i32> {
         SyscallNumber::Connect
         | SyscallNumber::Bind
         | SyscallNumber::Accept
+        | SyscallNumber::Accept4
         | SyscallNumber::SendTo
         | SyscallNumber::RecvFrom
         | SyscallNumber::GetSockName
         | SyscallNumber::GetPeerName => i32::try_from(arg0).ok(),
-        SyscallNumber::Socket | SyscallNumber::Capability(_) | SyscallNumber::Syscall(_) => None,
+        SyscallNumber::Socket
+        | SyscallNumber::SocketPair
+        | SyscallNumber::Capability(_)
+        | SyscallNumber::Syscall(_) => None,
     }
 }
 
@@ -48,6 +52,7 @@ const fn is_socket_syscall(syscall: SyscallNumber) -> bool {
             | SyscallNumber::Connect
             | SyscallNumber::Bind
             | SyscallNumber::Accept
+            | SyscallNumber::Accept4
             | SyscallNumber::SendTo
             | SyscallNumber::RecvFrom
             | SyscallNumber::GetSockName
@@ -92,6 +97,7 @@ fn socket_unit_from_cgroup(cgroup: Option<&str>) -> Option<String> {
 fn endpoint_suffix_for(pid: libc::pid_t, pending: &PendingSyscall, retval: i64) -> String {
     match pending.syscall {
         SyscallNumber::Accept
+        | SyscallNumber::Accept4
         | SyscallNumber::RecvFrom
         | SyscallNumber::GetSockName
         | SyscallNumber::GetPeerName
@@ -130,7 +136,11 @@ fn descriptor_suffix(
         }
         return suffix;
     }
-    if pending.syscall == SyscallNumber::Accept && retval >= 0 {
+    if matches!(
+        pending.syscall,
+        SyscallNumber::Accept | SyscallNumber::Accept4
+    ) && retval >= 0
+    {
         if let Ok(new_fd) = i32::try_from(retval) {
             state.socket_fds.insert(new_fd);
         }

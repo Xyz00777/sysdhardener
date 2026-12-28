@@ -35,7 +35,7 @@
 | `RestrictNamespaces=` | v233+ | yes (v233+) | capabilities | Parsed namespace flags and nstype show no namespace use; unknown arguments fail closed. | - | - | Implemented |
 | `RestrictRealtime=` | v231+ | yes (v231+) | capabilities | Parsed scheduler policy/priority is non-realtime; unknown values fail closed. | - | - | Implemented |
 | `RestrictSUIDSGID=` | v242+ | yes (v242+) | capabilities | Parsed mode arguments have no SUID/SGID bits; missing modes fail closed. | - | - | Implemented |
-| `SystemCallArchitectures=` | v209+ | native (v209+) | syscalls | Emitted as native alongside a produced opt-in seccomp filter. | `SystemCallFilter=` | - | Implemented; explicit opt-in |
-| `SystemCallErrorNumber=` | v209+ | EPERM (v209+) | syscalls | Emitted as EPERM alongside a produced opt-in seccomp filter. | `SystemCallFilter=` | - | Implemented; explicit opt-in |
-| `SystemCallFilter=` | v187+ | allow-list (v187+), deny-list (v187+) | syscalls | Complete structured multi-window syscall evidence, no loss/gaps/unknown args, supported target. | `SystemCallArchitectures=`, `SystemCallErrorNumber=` | - | Implemented; explicit opt-in |
+| `SystemCallArchitectures=` | v209+ | native (v209+) | syscalls | Emitted as native alongside a qualified seccomp filter. | `SystemCallFilter=` | - | Implemented |
+| `SystemCallErrorNumber=` | v209+ | EPERM (v209+) | syscalls | Emitted as EPERM alongside a qualified seccomp filter. | `SystemCallFilter=` | - | Implemented |
+| `SystemCallFilter=` | v187+ | allow-list (v187+), deny-list (v187+) | syscalls | Complete structured multi-window syscall evidence, no loss/gaps/unknown args, supported target. | `SystemCallArchitectures=`, `SystemCallErrorNumber=` | - | Implemented |
 | `UMask=` | v231+ | <octal> (v231+) | filesystem | A single consistent observed process umask from filesystem metadata. | - | - | Implemented |

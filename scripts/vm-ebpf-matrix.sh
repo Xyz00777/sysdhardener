@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/vm-ebpf-matrix.sh
 #
-# Disposable-VM qualification matrix for the feature-gated cgroup eBPF
+# Disposable-VM qualification matrix for the exact-cgroup eBPF
 # observer. Run as root inside a disposable systemd VM:
 #
 #   sudo bash scripts/vm-ebpf-matrix.sh --disposable-vm /run/sysdhardener \
@@ -80,8 +80,11 @@ done
 
 # 2. Real systemd service cgroup capture.
 cat > /run/sysd-ebpf-probe.py <<'PY'
-import socket, time
+import ctypes, os, socket, time
+libc = ctypes.CDLL(None)
 for i in range(60):
+    # faccessat2(AT_FDCWD, ..., R_OK | X_OK, 0), x86-64/arm64.
+    assert libc.syscall(439, -100, b"/usr/bin/true", 5, 0) == 0
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp.bind(("127.0.0.1", 0))
     udp.close()
@@ -92,8 +95,12 @@ for i in range(60):
     except OSError:
         pass
     tcp.close()
+    child = os.fork()
+    if child == 0:
+        os.execl("/usr/bin/true", "true")
+    assert os.waitpid(child, 0)[1] == 0
     with open("/run/sysd-ebpf-marker", "a") as fh:
-        fh.write("x\n")
+        print(child, file=fh)
     time.sleep(0.15)
 PY
 chmod 0644 /run/sysd-ebpf-probe.py
@@ -123,8 +130,8 @@ cat "$work/capture.log"
 [[ $capture_rc -eq 0 ]] || { echo "CAPTURE_FAIL rc=$capture_rc" >&2; exit 1; }
 [[ -f "$work/report.json" && -f "$work/fixture.json" ]] || { echo "missing report/fixture" >&2; exit 1; }
 [[ ! -e "$work/out/hardening.conf" ]] || { echo "hardening.conf must be withheld" >&2; exit 1; }
-python3 - "$work/report.json" "$work/fixture.json" "$pid" <<'PY'
-import json, sys
+python3 - "$work/report.json" "$work/fixture.json" "$pid" "$binary" <<'PY'
+import json, subprocess, sys
 report=json.load(open(sys.argv[1]))
 fixture=json.load(open(sys.argv[2]))
 pid=int(sys.argv[3])
@@ -135,7 +142,39 @@ assert fixture["seen_events"] > 0 and len(fixture["events"]) == fixture["seen_ev
 cgroups={e.get("cgroup") for e in fixture["events"] if e.get("cgroup")}
 pids={e.get("pid") for e in fixture["events"] if e.get("pid") is not None}
 assert any("sysd-ebpf-probe.service" in c for c in cgroups), cgroups
-assert pid in pids, (pid, pids)
+children = {int(line) for line in open("/run/sysd-ebpf-marker")}
+assert pid in pids and pids & children and pids <= children | {pid}, (pid, pids)
+assert any(e["pid"] == pid and e["args"].startswith("sched_process_fork ")
+           for e in fixture["events"])
+def lifecycle(tag):
+    return {e["pid"] for e in fixture["events"] if e["args"].startswith(tag + " ")}
+assert children & lifecycle("sched_process_exec") & lifecycle("sched_process_exit")
+print("lifecycle_and_scope=PASS")
+assert fixture["coverage"] == "degraded"
+assert "syscall_abi_unverified" in fixture["known_gaps"]
+assert "argument_coverage_incomplete" in fixture["known_gaps"]
+assert any(e.get("syscall") == "faccessat2" and e["outcome"] == "success"
+           and e["args_unknown"] and "partial_access=0x5" in e["args"].split()
+           for e in fixture["events"])
+features = subprocess.check_output(["systemctl", "show", "-p", "Features", "--value"], text=True).split()
+assert ("+BPF_FRAMEWORK" in features) != ("-BPF_FRAMEWORK" in features)
+enabled = "+BPF_FRAMEWORK" in features
+assert fixture["manager_bpf_framework"] is enabled
+label = "build_present_enforcement_unverified" if enabled else "disabled"
+doctor = json.loads(subprocess.check_output([sys.argv[4], "doctor", "--json"]))
+assert doctor["host_manager_bpf_framework"] == label
+explain = json.loads(subprocess.check_output([sys.argv[4], "explain", "--json", sys.argv[2]]))
+assert explain["capture_manager_bpf_framework"] == label
+network = [row for row in explain["hardening_review"] if "manager_bpf_framework" in row]
+assert len(network) == 3 and all(row["manager_bpf_framework"] == label for row in network)
+assert all(row["status"] == ("coverage_insufficient" if enabled else "bpf_framework_disabled")
+           for row in network), network
+print("scalar_and_manager_provenance=PASS", label)
+assert fixture["first_timestamp_unix_ms"] > 1_600_000_000_000
+assert any(e.get("syscall") == "openat" and e["outcome"] == "success"
+           and e["args_unknown"] for e in fixture["events"])
+assert any(e["address_family"] == "inet" and e["outcome"] == "unknown"
+           for e in fixture["events"])
 assert any("sysd-ebpf-probe.service" in c for c in report["observed_cgroups"])
 print("capture_evidence=PASS events=%d pids=%s" % (fixture["seen_events"], sorted(pids)))
 PY
@@ -145,11 +184,12 @@ systemctl reset-failed sysd-ebpf-probe.service 2>/dev/null || true
 # 3. Capture-fixture replay.
 set +e
 "$binary" analyze-fixture --target-systemd-version "$host_major" --output-dir "$work/replay" --json "$work/replay.json" \
-  "$work/fixture.json" >"$work/replay.log" 2>&1
+  --emit-config "$work/fixture.json" >"$work/replay.log" 2>&1
 replay_rc=$?
 set -e
 [[ $replay_rc -eq 0 ]] || { echo "REPLAY_FAIL rc=$replay_rc" >&2; cat "$work/replay.log" >&2; exit 1; }
 [[ -f "$work/replay.json" ]] || { echo "missing replay report" >&2; exit 1; }
+[[ ! -e "$work/replay/hardening.conf" ]] || { echo "replay promoted incomplete evidence" >&2; exit 1; }
 echo "fixture_replay=PASS"
 
 # 4. Empty capture is inconclusive.

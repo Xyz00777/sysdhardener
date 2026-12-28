@@ -105,14 +105,18 @@ seccomp_rc=$?
 set -e
 [[ $seccomp_rc -eq 0 ]] || { echo "SECCOMP_REFUSAL_FAIL rc=$seccomp_rc" >&2; cat "$work/seccomp.log" >&2; exit 1; }
 [[ -f "$work/seccomp.json" && ! -e "$work/seccomp-out/hardening.conf" ]] || { echo "seccomp refusal artifacts wrong" >&2; exit 1; }
-grep -q 'single_window' "$work/seccomp.log"
+case "$host_major" in
+  259|262) refusal=single_window ;;
+  *) refusal="unsupported_systemd_version:$host_major" ;;
+esac
+grep -Fq "$refusal" "$work/seccomp.log" || { cat "$work/seccomp.log" >&2; exit 1; }
 python3 - "$work/seccomp.json" <<'PY'
 import json, sys
 r=json.load(open(sys.argv[1]))
 assert r["evidence_sufficient"] is False, r["evidence_sufficient"]
 assert any(d["domain"]=="syscalls" and d["state"]=="partial" for d in r["coverage"]), r["coverage"]
 PY
-echo "seccomp_refusal_preservation=PASS (rc=0)"
+echo "seccomp_refusal_preservation=PASS (rc=0 reason=$refusal)"
 
 # 5. Artifact permissions are restrictive (0600).
 for file in "$work/observe-loss/findings.txt" "$work/observe-loss.json" "$work/attach-empty/findings.txt" "$work/attach-empty.json" "$work/bpf-empty/findings.txt" "$work/bpf-empty.json" "$work/seccomp-out/findings.txt" "$work/seccomp.json"; do

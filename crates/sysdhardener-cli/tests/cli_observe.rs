@@ -20,22 +20,19 @@ use common::{binary_path, unique_tempdir};
 /// crate; the workspace target dir is shared, so the path is
 /// `target/debug/syscall_target` relative to the workspace root.
 fn target_binary() -> std::path::PathBuf {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.pop();
-    path.pop();
-    path.push("target");
-    path.push("debug");
-    path.push("syscall_target");
-    path
+    binary_path().with_file_name("syscall_target")
 }
 
 #[test]
 fn observe_writes_findings_and_report_only_default_has_no_config() {
     let dir = unique_tempdir("observe");
+    let fixture_path = dir.path().join("capture.json");
     let output = Command::new(binary_path())
         .arg("observe")
         .arg("--output-dir")
         .arg(dir.path())
+        .arg("--capture-fixture")
+        .arg(&fixture_path)
         .arg(target_binary())
         .output()
         .expect("observe runs");
@@ -60,19 +57,28 @@ fn observe_writes_findings_and_report_only_default_has_no_config() {
         findings_text.contains("SRC-12"),
         "findings.txt must carry the observer source ID, got: {findings_text}"
     );
+    let fixture = sysdhardener_core::parse_fixture_v2(
+        &std::fs::read(fixture_path).expect("fixture readable"),
+    )
+    .expect("fixture JSON");
+    assert_eq!(fixture.capture_architecture(), Some(std::env::consts::ARCH));
     assert!(
-        findings_text.contains("known_gaps: [getpeername, setpriority]"),
-        "findings.txt must contain known_gaps even without --show-pids, got: {findings_text}"
+        fixture
+            .executable_version()
+            .is_some_and(|v| v.starts_with("stat-v1:"))
     );
+    let captured = |name| fixture.events().iter().any(|e| e.syscall() == Some(name));
+    assert!(captured("close"));
     assert!(
-        findings_text.contains("evidence_sufficient: false"),
-        "findings.txt must record the withheld sufficiency, got: {findings_text}"
+        !captured("setpriority"),
+        "probe events leaked into workload"
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("actionable configuration withheld"),
-        "stderr must explain the refusal, got: {stderr}"
-    );
+    let gaps = fixture.known_gaps();
+    if gaps.is_empty() {
+        assert!(!findings_text.contains("known_gaps: ["));
+    } else {
+        assert!(findings_text.contains(&format!("known_gaps: [{}]", gaps.join(", "))));
+    }
 }
 
 #[test]
@@ -106,10 +112,13 @@ fn observe_compute_target_without_network_or_capabilities_succeeds_with_no_findi
 #[test]
 fn observe_reports_nonzero_target_status_as_inconclusive_exit_six() {
     let dir = unique_tempdir("observe-nonzero-target");
+    let fixture = dir.path().join("capture.json");
     let output = Command::new(binary_path())
         .arg("observe")
         .arg("--output-dir")
         .arg(dir.path())
+        .arg("--capture-fixture")
+        .arg(&fixture)
         .arg("sh")
         .arg("-c")
         .arg("exit 23")
@@ -121,6 +130,15 @@ fn observe_reports_nonzero_target_status_as_inconclusive_exit_six() {
     assert!(stderr.contains("target_exit_code=23"), "stderr: {stderr}");
     assert!(stderr.contains("captured_events="), "stderr: {stderr}");
     assert!(stderr.contains("inconclusive"), "stderr: {stderr}");
+    let capture = sysdhardener_core::parse_fixture_v2(&std::fs::read(fixture).expect("fixture"))
+        .expect("fixture JSON");
+    assert_eq!(
+        capture.coverage(),
+        sysdhardener_core::CoverageQuality::Degraded
+    );
+    let gaps = capture.known_gaps();
+    assert!(gaps.iter().any(|gap| gap == "target_unsuccessful"));
+    assert!(gaps.iter().any(|gap| gap == "inconclusive"));
     assert!(dir.path().join("findings.txt").is_file());
     assert!(!dir.path().join("hardening.conf").exists());
 }
@@ -141,6 +159,7 @@ fn require_actionable_turns_insufficient_live_evidence_into_exit_six() {
         .arg("--output-dir")
         .arg(dir.path())
         .arg("--require-actionable")
+        .args(["--max-events", "1"])
         .arg("true")
         .output()
         .expect("strict observe runs");
@@ -251,11 +270,5 @@ fn observe_passes_target_flags_without_intercepting_them() {
 /// Path to the sleepy target binary: the long-running service that
 /// must be terminated via signal forwarding.
 fn sleepy_target_binary() -> std::path::PathBuf {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.pop();
-    path.pop();
-    path.push("target");
-    path.push("debug");
-    path.push("sleepy_target");
-    path
+    binary_path().with_file_name("sleepy_target")
 }

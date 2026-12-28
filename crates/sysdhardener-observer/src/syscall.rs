@@ -19,12 +19,16 @@
 pub enum SyscallNumber {
     /// `socket(domain, type, protocol)` — creates a socket.
     Socket,
+    /// `socketpair(domain, type, protocol, sv)` — creates a connected pair.
+    SocketPair,
     /// `connect(fd, sockaddr, len)` — connects a socket.
     Connect,
     /// `bind(fd, sockaddr, len)` — binds a socket to an address.
     Bind,
     /// `accept(fd, sockaddr, len)` — accepts a connection.
     Accept,
+    /// `accept4(fd, sockaddr, len, flags)` — accepts with flags.
+    Accept4,
     /// `sendto(fd, buf, len, flags, sockaddr, addrlen)` — sends to a
     /// socket address.
     SendTo,
@@ -52,8 +56,7 @@ pub const fn syscall_number_from_regs(number: u64) -> Option<SyscallNumber> {
 }
 
 /// Map any syscall number using the focused table first and the complete
-/// per-architecture catalog as fallback. Used only when full syscall capture
-/// is explicitly requested.
+/// per-architecture catalog as fallback.
 #[must_use]
 pub fn syscall_number_from_regs_all(number: u64) -> Option<SyscallNumber> {
     if let Some(known) = syscall_number_from_regs(number) {
@@ -67,16 +70,27 @@ pub fn syscall_number_from_regs_all(number: u64) -> Option<SyscallNumber> {
     sysdhardener_core::syscall_name_for_arch(arch, number).map(SyscallNumber::Syscall)
 }
 
-/// Syscalls whose ptrace stops are NOT delivered on the reference
-/// kernel (xanmod 7.1.8), though the syscalls execute and return.
-///
-/// Verified empirically; backlog E-04. Absence is an observation
-/// gap, not evidence of non-use.
-pub const KNOWN_UNDELIVERED_SYSCALLS: &[&str] = &["getpeername", "setpriority"];
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focused_decoders_preserve_catalog_names() {
+        for nr in 0..=472 {
+            if let Some(name) = sysdhardener_core::syscall_name_for_arch(std::env::consts::ARCH, nr)
+            {
+                let event = syscall_number_from_regs_all(nr)
+                    .map(|syscall| crate::decode_syscall(syscall, None, 0, 0, None, None, None));
+                assert_eq!(
+                    event
+                        .as_ref()
+                        .and_then(sysdhardener_core::ObservedEvent::syscall),
+                    Some(name),
+                    "syscall number {nr}"
+                );
+            }
+        }
+    }
 
     #[cfg(target_arch = "x86_64")]
     #[test]
@@ -119,7 +133,10 @@ mod tests {
             syscall_number_from_regs(52),
             Some(SyscallNumber::GetPeerName)
         );
-        assert_eq!(syscall_number_from_regs(53), Some(SyscallNumber::Socket));
+        assert_eq!(
+            syscall_number_from_regs(53),
+            Some(SyscallNumber::SocketPair)
+        );
         assert_eq!(syscall_number_from_regs(34), None);
         for (num, name) in [
             (141, "setpriority"),
@@ -132,7 +149,6 @@ mod tests {
             (142, "sched_setparam"),
             (314, "sched_setattr"),
             (114, "setregid"),
-            (140, "nice"),
             (443, "quotactl_fd"),
             (428, "open_tree"),
             (122, "setfsuid"),

@@ -19,7 +19,6 @@ use super::capture::TraceMode;
 use super::capture::run_trace_loop;
 use super::signal::install_forward_handlers;
 use crate::ObservationResult;
-use crate::TargetStatus;
 use crate::identity::read_process_identity;
 
 /// Attach to an already-running process (`pid`) and capture the
@@ -85,15 +84,9 @@ pub fn observe_pid_with_limits_and_options(
     let identity = read_process_identity(pid);
     let plan = discover_attachment_plan(pid)?;
     let seized = seize_attachment(&plan, &RealAttachOps)?;
-    let capture = run_trace_loop(&seized.tids, TraceMode::Attach, limits, options)?;
-    Ok(ObservationResult::new(
-        capture.events,
-        TargetStatus::Unknown,
-        capture.stats,
-        seized.coverage,
-        capture.interrupted,
-        identity,
-    ))
+    let mut capture = run_trace_loop(&seized.tids, TraceMode::Attach, limits, options)?;
+    capture.identity = identity;
+    Ok(ObservationResult::new(capture, seized.coverage))
 }
 
 /// Extract the systemd unit name from a cgroup path.

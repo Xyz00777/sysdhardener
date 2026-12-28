@@ -1,6 +1,6 @@
 [package]
 name = "sysdhardener-cli"
-version = "0.12.0"
+version = "0.13.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -26,9 +26,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [features]
-# The eBPF observation mode (`bpf-observe`): pulls in the aya-based
-# loader. Off by default so the default binary stays lean (no aya
-# dependency); enabled with `--features bpf-observe`.
+# Include the loader by default. Runtime prerequisites are probed separately.
+default = ["bpf-observe"]
 bpf-observe = ["dep:sysdhardener-bpf-loader"]
 
 [dependencies.sysdhardener-bpf-loader]

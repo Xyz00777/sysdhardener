@@ -198,14 +198,9 @@ pub fn observe_command_with_limits_and_options(
     }
     let pid = spawn_tracee(command, changes_identity.then_some(identity).flatten())?;
     let capture = run_trace_loop(&[pid], TraceMode::Spawn, limits, options)?;
-    let actual = identity.cloned().unwrap_or(current);
     Ok(ObservationResult::new(
-        capture.events,
-        capture.main_status,
-        capture.stats,
+        capture,
         sysdhardener_core::CoverageState::Complete,
-        false,
-        Some(actual),
     ))
 }
 
@@ -239,6 +234,9 @@ pub(super) fn run_trace_loop(
     let mut events = BoundedEventBuffer::new(limits);
     let mut main_status = TargetStatus::Unknown;
     let mut interrupted = false;
+    let mut unknown_syscall = false;
+    let mut executable_version = None;
+    let mut identity = None;
     let mut tracees: HashMap<libc::pid_t, TraceeState> = initial_pids
         .iter()
         .map(|&p| (p, TraceeState::new()))
@@ -273,6 +271,15 @@ pub(super) fn run_trace_loop(
             continue;
         }
         if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
+            if libc::WIFEXITED(status) {
+                if let Some(state) = guard.tracees.get_mut(&waited) {
+                    if let Some(event) =
+                        crate::ptrace_abi::terminal_event(waited, events.seen_events(), state)
+                    {
+                        events.push(event);
+                    }
+                }
+            }
             if waited == main_pid && mode == TraceMode::Spawn {
                 main_status = TargetStatus::from_wait_status(status);
             }
@@ -316,17 +323,13 @@ pub(super) fn run_trace_loop(
             // initial child, the creation stop for fork children).
             // Set the trace options so syscall stops carry
             // SIGTRAP|0x80 and fork events are reported.
+            if waited == main_pid && mode == TraceMode::Spawn && stop_sig == libc::SIGTRAP {
+                executable_version = crate::identity::executable_fingerprint(waited);
+                identity = crate::identity::read_process_identity(waited);
+            }
             setup_trace_options(waited)?;
             state.options_set = true;
-            // SAFETY: resume the tracee to its first syscall stop.
-            unsafe {
-                libc::ptrace(
-                    libc::PTRACE_SYSCALL,
-                    waited,
-                    std::ptr::null_mut::<libc::c_void>(),
-                    std::ptr::null_mut::<libc::c_void>(),
-                );
-            }
+            resume(waited, state, 0);
             continue;
         }
 
@@ -335,7 +338,7 @@ pub(super) fn run_trace_loop(
             // mark in_syscall = true so the upcoming execve syscall-exit stop is
             // recognized as an exit stop and does not invert subsequent syscalls.
             state.in_syscall = true;
-            state.pending = None;
+            // Preserve the entry for a successful execve/execveat.
             resume(waited, state, 0);
             continue;
         }
@@ -354,6 +357,7 @@ pub(super) fn run_trace_loop(
             if is_entry {
                 state.in_syscall = true;
                 state.pending = capture_entry(waited, &regs, options.capture_all_syscalls);
+                unknown_syscall |= options.capture_all_syscalls && state.pending.is_none();
             } else {
                 state.in_syscall = false;
                 let index: usize = usize::try_from(events.seen_events()).unwrap_or(usize::MAX);
@@ -376,5 +380,8 @@ pub(super) fn run_trace_loop(
         main_status,
         stats: captured.stats,
         interrupted,
+        unknown_syscall,
+        executable_version,
+        identity,
     })
 }

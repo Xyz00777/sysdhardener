@@ -48,7 +48,7 @@ sysdhardener profiles service execution at the systemcall boundary to produce so
 
 ### 2.1 Privilege and Visibility Model
 
-- **Least privilege by mode:** `observe` traces its own child and needs no extra capability. `attach` needs only same-uid descendant permission for an already-traceable process; `CAP_SYS_PTRACE` is the narrow requirement for cross-uid or arbitrary-pid attachment. `bpf-observe` requires `CAP_BPF` plus `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback.
+- **Least privilege by mode:** `observe` traces its own child and needs no extra capability. `attach` needs only same-uid descendant permission for an already-traceable process; `CAP_SYS_PTRACE` is the narrow requirement for cross-uid or arbitrary-pid attachment. `bpf-observe` requires `CAP_BPF`, `CAP_NET_ADMIN` and `CAP_PERFMON`, or `CAP_SYS_ADMIN` as the backward-compatible fallback.
 - **Typed refusals:** A denied ptrace operation returns `ObserveError::Privilege` with the operation, pid, and errno. A denied eBPF load/attach returns `LoaderError::Privilege` naming the required capabilities. Neither path silently falls back to a less capable observer.
 - **Target identity is untouched:** Privilege reduction applies only to the observer. The target's uid, gid, supplementary groups, and credentials are never changed.
 - **Degraded non-root visibility:** When run without root, sysdhardener detects its effective user ID via `/proc/self/status`, prints an explicit warning, and marks observation coverage as `degraded` in report envelopes.
@@ -195,7 +195,7 @@ flowchart LR
 | Unit audit | `unit_selection`, `unit_triggers`, `unit_trigger_parse`, `unit_assessment*` | System/user search paths, drop-ins/masks, socket/timer/template trigger discovery, explicit `TriggeredBy=` mismatch reporting, and SD/EXT/NET/PRIV/RES assessments. |
 | Diagnostics and reporting | `workload_coverage`, `report_formats`, `history_diff`, `fleet_inventory`, `run_explain`, `run_report` | Scenario/window coverage, exercised vs inferred-absent domains, SARIF/Markdown/HTML/NixOS/JSON rendering, history and fleet inventory. |
 | I/O safety | `safe_io`, `atomic_write`, `sinks*`, `finalize` | Single-handle regular-file reads, symlink/non-regular refusal, size limits, private atomic writes, and output-run manifest invalidation. |
-| CLI surface | `cli`, `cli_ops`, `cli_policy`, `cli_generate`, `dispatch`, `run_*` | Analyze/observe/attach/bpf-observe, audit/doctor/explain, policy, report/history/fleet, completions/man, and read-only CI wrapper integration. |
+| CLI surface | `cli`, `cli_ops`, `cli_policy`, `cli_generate`, `dispatch`, `run_*` | Analyze/observe/attach/bpf-observe, audit/doctor/explain, features/coverage/monitor/validate, policy, report/history/fleet, completions/man, and read-only CI wrapper integration. |
 | Qualification | `scripts/vm-*`, `scripts/soak-*`, `scripts/test-cross-targets.sh`, `scripts/package-release-artifact.sh`, `scripts/check-release-qualification.py` | Disposable-VM behavioral matrices, live capture soak, large-fixture soak, cross-target runtime smoke, and release artifact qualification. |
 
 ---
@@ -215,7 +215,7 @@ The service is spawned under `sysdhardener observe <COMMAND>` (used directly or 
 
 The tool attaches externally to an already-running service without altering the unit's command line:
 - **ptrace attach (`attach`):** Attaches to an existing running process PID via `PTRACE_SEIZE`, monitoring active worker threads and newly spawned children until detached or until the process exits.
-- **eBPF cgroup observer (`bpf-observe` feature):** For environments with `CAP_BPF` plus `CAP_NET_ADMIN` (or `CAP_SYS_ADMIN`) on unified cgroups, runs a startup availability preflight (architecture, readable/valid object symbols, cgroup v2 path, effective capabilities) and then attaches an in-kernel BPF program to the target unit's cgroup v2 hierarchy. It captures IPv4/IPv6 cgroup `sock_addr` hooks directly in kernel space and streams events to user space over an eBPF ring buffer, eliminating ptrace stop overhead for high-throughput network services. The release binary and archive include this feature/object; local default Cargo builds keep the feature opt-in. Because the family scope is incomplete, actionable `RestrictAddressFamilies=` output is withheld.
+- **eBPF cgroup observer (`bpf-observe`):** The default CLI includes the loader, not an embedded kernel object. The matching object combines cgroup socket hooks with syscall and process activity tracepoints. Loading requires cgroup v2 and `CAP_BPF`, `CAP_NET_ADMIN` and `CAP_PERFMON` or `CAP_SYS_ADMIN`. Raw tracepoint records do not establish complete argument decoding; socket hooks do not establish syscall success. Do not treat either as a complete workload trace.
 
 ---
 
@@ -244,7 +244,7 @@ During initial discovery, several technical questions and boundaries were catalo
 | **Aggregator State** | In-memory vs. persistent database | **Resolved & Implemented.** Per-run in-memory aggregation with no background daemon cache. |
 | **Nix Dev Shells** | Flake and non-flake consistency | **Resolved & Implemented.** Both entry points consume `nix/dependencies.nix` (verified by CI). |
 | **Operational Model** | Permanent service vs. on-demand CLI | **Resolved & Scoped.** Strictly scoped to on-demand CLI profiling via `ExecStart=` launch (`observe`) or direct side-channel attachment (`attach` / eBPF cgroup). Permanent background daemonization is explicitly out of scope. |
-| **Privilege Model** | Privilege handling and dropping | **Resolved.** Least privilege by mode: `observe` needs no extra capability, `attach` needs same-uid permission or `CAP_SYS_PTRACE`, and `bpf-observe` needs `CAP_BPF`+`CAP_NET_ADMIN` or `CAP_SYS_ADMIN`. Missing privileges produce typed refusals; target identity is never changed. Non-root visibility is degraded and reported. |
+| **Privilege Model** | Privilege handling and dropping | **Resolved.** Least privilege by mode: `observe` needs no extra capability, `attach` needs same-uid permission or `CAP_SYS_PTRACE`, and `bpf-observe` needs `CAP_BPF`+`CAP_NET_ADMIN`+`CAP_PERFMON` or `CAP_SYS_ADMIN`. Missing privileges produce typed refusals; target identity is never changed. Non-root visibility is degraded and reported. |
 | **Non-Syscall Hooks** | Supplementary hooks (LSM/VFS) | **Resolved for CLI.** Current recommendations derive purely from syscalls; non-syscall hooks are deferred. |
 
 ---

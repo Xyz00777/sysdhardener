@@ -51,7 +51,7 @@ pub struct ManArgs {
     pub output_dir: Option<PathBuf>,
 }
 
-fn write_stdout(bytes: &[u8]) -> ProcessOutcome {
+pub fn write_stdout(bytes: &[u8]) -> ProcessOutcome {
     let mut stdout = std::io::stdout().lock();
     match stdout.write_all(bytes) {
         Ok(()) => ProcessOutcome::Success,

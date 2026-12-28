@@ -44,10 +44,12 @@ struct ExplainReport {
     target_systemd_version: Option<u32>,
     capture_kernel_version: Option<String>,
     capture_systemd_version: Option<u32>,
+    capture_manager_bpf_framework: &'static str,
     actionable: bool,
     withheld_reason: Option<String>,
     evidence: Vec<EvidenceDomainStatus>,
     findings: Vec<ExplainedFinding>,
+    hardening_review: Vec<crate::hardening_review::Review>,
 }
 
 fn concise_has_directive(finding: &Finding, concise_lines: &[String]) -> bool {
@@ -100,6 +102,11 @@ fn render_text(report: &ExplainReport) -> String {
         out,
         "capture_systemd_version: {:?}",
         report.capture_systemd_version
+    );
+    let _ = writeln!(
+        out,
+        "capture_manager_bpf_framework: {}",
+        report.capture_manager_bpf_framework
     );
     let _ = writeln!(out, "actionable: {}", report.actionable);
     let _ = writeln!(out, "withheld_reason: {:?}", report.withheld_reason);
@@ -157,6 +164,9 @@ fn render_text(report: &ExplainReport) -> String {
         );
         let _ = writeln!(out, "  validation: {}", finding.validation);
         let _ = writeln!(out, "  sources: {}", finding.source_ids.join(","));
+    }
+    for review in &report.hardening_review {
+        let _ = writeln!(out, "{review}");
     }
     out
 }
@@ -225,10 +235,16 @@ pub fn run_explain(args: &ExplainArgs) -> ProcessOutcome {
         target_systemd_version: resolved_target.map(|version| version.major),
         capture_kernel_version: fixture.capture_kernel_version().map(ToOwned::to_owned),
         capture_systemd_version: fixture.capture_systemd_version(),
+        capture_manager_bpf_framework: crate::manager_build::label(fixture.manager_bpf_framework()),
         actionable: summary.actionability.is_actionable(),
         withheld_reason: withheld,
         evidence: summary.actionability.domains().to_vec(),
         findings: explained,
+        hardening_review: crate::hardening_review::review(
+            &fixture,
+            resolved_target,
+            summary.actionability.is_actionable(),
+        ),
     };
     if args.json {
         match serde_json::to_string_pretty(&report) {

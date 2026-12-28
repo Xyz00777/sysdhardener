@@ -6,12 +6,12 @@ Every live mode can write a replayable v2 fixture:
 
 ```sh
 sysdhardener observe \
-  --output-dir ./out --capture-fixture ./windows/startup.json \
+  --output-dir ./out --scenario startup --capture-fixture ./windows/startup.json \
   -- /usr/bin/my-service
 
 sysdhardener attach \
   --output-dir ./out --capture-fixture ./windows/steady.json \
-  --duration-ms 30000 1234
+  --scenario normal --duration-ms 30000 1234
 ```
 
 `bpf-observe` accepts the same `--capture-fixture` flag. A capture may be the
@@ -32,6 +32,14 @@ Captured fixtures preserve:
 - the live-only `capability`, `fs`, and `unknown` address-family tags.
 
 Capture files are written atomically with mode `0600`.
+
+Use distinct file stems for separate windows; the stem supplies the capture
+ID. The spawned observer fingerprints the stopped executable using file
+metadata, not a call to the target's `--version`. This is a local consistency
+check, not a content signature. Replacing the binary can invalidate a merge.
+Attachments cannot recover startup activity; `partial_attach` remains a
+gap on replay. A failed runtime probe, unknown syscall, identity problem or
+failed target cannot be repaired by replaying the fixture as root.
 
 ## Replay
 
@@ -82,6 +90,23 @@ Merge rules:
 
 A merged fixture still describes only the windows that were captured. It does
 not imply that the union covers the service lifetime.
+
+## Inspect coverage and compare a candidate
+
+```sh
+sysdhardener coverage --fixture ./windows/service.json
+sysdhardener explain ./windows/service.json --json
+sysdhardener validate --candidate ./hardening.conf \
+  --fixture ./windows/startup.json --fixture ./windows/steady.json --json
+```
+
+Use `--scenario` to describe what actually happened in each run. A filename
+or a long duration does not establish a scenario. `coverage` lists evidence
+gaps separately from missing labels. `validate` compares supported settings
+in a single fragment against captured activity, without starting the target.
+Unknown checks and unobserved paths are not passes. This comparison cannot
+replace verification of the effective unit and behavior on a disposable host.
+See [seccomp qualification](seccomp-evaluation.md) for additional requirements.
 
 ## Scenario checklist
 

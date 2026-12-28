@@ -71,7 +71,7 @@ pub fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
 
     check_unique_event_ids(&events)?;
 
-    Ok(Fixture {
+    let fixture = Fixture {
         schema_version,
         id: wire.fixture_id,
         first_timestamp: FixtureTimestamp::from_raw_checked(wire.first_timestamp_unix_ms),
@@ -80,6 +80,9 @@ pub fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
         seen_events: wire.seen_events,
         dropped_events: wire.dropped_events,
         truncated: wire.truncated,
+        capture_architecture: wire.capture_architecture,
+        manager_bpf_framework: wire.manager_bpf_framework,
+        bpf_collection: None,
         capture_kernel_version: wire.capture_kernel_version,
         capture_systemd_version: wire.capture_systemd_version,
         target_systemd_version: wire.target_systemd_version,
@@ -91,6 +94,10 @@ pub fn parse_fixture(bytes: &[u8]) -> Result<Fixture, Error> {
         merged_from: wire.merged_from,
         known_gaps: wire.known_gaps,
         events,
+    };
+    Ok(match wire.bpf_collection {
+        Some(counters) if version == 2 => fixture.with_bpf_collection(counters),
+        _ => fixture,
     })
 }
 

@@ -246,4 +246,7 @@ fn completions_and_man_pages_generate_for_supported_targets() {
     assert!(root.path().join("sysdhardener.1").is_file());
     assert!(root.path().join("sysdhardener-audit.1").is_file());
     assert!(root.path().join("sysdhardener-policy.1").is_file());
+    for name in ["features", "coverage", "monitor", "validate", "doctor"] {
+        assert!(root.path().join(format!("sysdhardener-{name}.1")).is_file());
+    }
 }

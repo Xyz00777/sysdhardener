@@ -28,7 +28,7 @@ It acts as a **recommendation engine only**: it derives candidate configurations
 ## Key Capabilities
 
 - **Live Process Tracing (`observe`):** Spawns your application under a `ptrace` observer, tracking all forks, threads, and child processes to capture network socket creation, Linux capabilities, and filesystem write paths.
-- **Process Attachment (`attach`):** Attaches non-invasively via `PTRACE_SEIZE` to an already-running service daemon (or via eBPF cgroup hooks with `--features bpf-observe`).
+- **Process Attachment (`attach`):** Uses `PTRACE_SEIZE` on an existing process tree. Tracing can change timing. For read-only service snapshots, use `monitor` instead.
 - **Dynamic Target Version Gating:** Resolves the compatibility target from an explicit `--target-systemd-version`, fixture `target_systemd_version`, captured `capture_systemd_version`, or the live `systemd --version` probe. Unresolved, conflicting, or unsupported compatibility is never treated as supported and cannot authorize `hardening.conf`.
 - **Report-Only Default and Optional Drop-In:** Writes a transparent human-readable audit log (`findings.txt`) by default; `--emit-config` writes an actionable `[Service]` drop-in (`hardening.conf`) only when evidence is sufficient.
 - **Structured Uncertainty & Provenance:** Outputs an optional machine-readable JSON report (`report.json`) detailing basis evidence, observation gaps, captured kernel/systemd provenance, resolved target version, execution identity, and unverified edge cases.
@@ -40,6 +40,23 @@ It acts as a **recommendation engine only**: it derives candidate configurations
 ---
 
 ## Quick Start & Usage
+
+### Inspect a service without changing it
+
+```sh
+sysdhardener features --json
+sysdhardener doctor --json
+sysdhardener monitor --unit nginx.service --duration 10m --json
+```
+
+`features` describes this build, not what the kernel permits. `doctor` checks
+local prerequisites and exercises syscall delivery on a disposable child.
+`monitor` samples systemd state, activation relationships, service restarts,
+cgroup v2 resource counters and member processes. It follows the unit name,
+not just the initial PID. The default window is 30 seconds; use `s`, `m`, `h`
+or `d` for 1 second to 7 days. Longer windows sample less often. Short peaks,
+workers and restarts can be missed. Resource recommendations are for review,
+not limits to install. No tracing, restart or reload is requested by `monitor`.
 
 ### 1. Observe a Real Service or Command
 
@@ -74,14 +91,17 @@ and JSON reports and warned on stderr.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `observe` | Spawns the command as a child under ptrace (`PTRACE_TRACEME`) and follows fork, vfork, and clone children. | The spawned child and its process tree from startup. | Decodes observed syscall evidence for address families, capability use, and filesystem activity; coverage depends on the traced run and supported decoding. | No extra capability for a child it spawns. Root is required only when changing the child identity with `--target-uid`/`--target-gid`/groups. | Linux with supported observer architecture and ptrace; no cgroup or systemd requirement. | Spawn/ptrace errors are processing failures; empty capture, target failure/unknown status, event loss, or truncation is inconclusive (exit 6). | Syscall return values are observed; live outcome also depends on the spawned target's exit status and capture completeness. | Can produce candidates only when the evidence gate allows them; unexercised behavior is not covered. |
 | `attach` | Uses `PTRACE_SEIZE` on the existing process and discovered process-tree threads/children. Discovery uses a dedicated systemd service cgroup when available, otherwise a `/proc` descendant scan. | Existing process plus discovered tree. Dedicated service-cgroup discovery can be complete; `/proc` fallback is partial because reparented descendants cannot be proven present. | Ptrace syscall evidence (address families, capability use, and filesystem activity) within the discovered and attached scope. | Same-UID ptrace permission for traceable targets, or `CAP_SYS_PTRACE` when required. | Linux with supported observer architecture and ptrace. A systemd service cgroup improves scope discovery but is not mandatory; `/proc` is the fallback. | Attach/ptrace errors are processing failures; partial discovery, empty capture, event loss, truncation, or interrupted attach is surfaced as degraded/inconclusive evidence (inconclusive outcome exit 6). | Syscall return values are observed; attach does not have a spawned target exit status, and interrupted/empty/incomplete capture is inconclusive. | Actionable output is withheld when process-tree coverage or other evidence is incomplete. |
-| `bpf-observe` | Attaches cgroup sockaddr eBPF hooks before socket operations. Hooks cover IPv4/IPv6 `bind`, `connect`, `sendmsg`, and `recvmsg` only. | All processes in the selected cgroup while hooks are attached. | Socket address-family events only; it does not capture general syscalls or filesystem activity. Events have pre-operation `unknown` outcomes. | Requires `CAP_BPF` + `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN`. | Requires a BPF-capable Linux kernel and cgroup v2. Startup availability preflight checks architecture, readable/valid object symbols and map, cgroup-v2 path, and effective capabilities. systemd is not required, though a service cgroup can be the target. | The startup availability preflight runs before load/attach; unavailable requirements are reported as `bpf unavailable: <codes>` (exit 4), with no silent fallback to ptrace. | Hook events occur before the operation, so their outcome is `unknown`; empty capture or event loss/truncation is inconclusive. | Address-family actionable output is withheld because address-family coverage is incomplete. Release builds include `bpf-observe` and the packaged eBPF object; the local Cargo `bpf-observe` feature stays opt-in. |
+| `bpf-observe` | Combines socket hooks with syscall and process tracepoints. | Selected cgroup during attachment; not proof of startup or descendant coverage. | Raw activity is not a complete decoded argument or filesystem trace. | Requires `CAP_BPF`, `CAP_NET_ADMIN` and `CAP_PERFMON`, or `CAP_SYS_ADMIN`. | Requires cgroup v2, compatible kernel hooks and matching object. | Startup availability preflight checks object symbols, cgroup, permissions and tracepoints. No silent fallback to ptrace. | Socket hook outcomes are unknown; missing or dropped records limit interpretation. | Address-family actionable output is withheld because address-family coverage is incomplete. The default loader needs a separate kernel object. |
+| `monitor` | Read-only snapshots from systemd, cgroup v2 and procfs. | Named service across sampled invocations. | Activity, triggers, membership and resource metrics, not syscalls. | Read permissions for each metric. | System manager, systemctl and cgroup v2. | Missing fields are reported as gaps. | Counters may predate the window; short bursts can be missed. | Advisory only; no policy generation. |
 
 ### 3. Capture, Replay, and Merge Windows
 
-Write a replayable v2 fixture from any live mode:
+Write a replayable v2 fixture from `observe`, `attach` or `bpf-observe`.
+`monitor` produces snapshots, not a syscall fixture. Label each run with the
+work it actually exercised:
 
 ```sh
-sysdhardener observe --capture-fixture ./windows/startup.json \
+sysdhardener observe --scenario startup --capture-fixture ./windows/startup.json \
   --output-dir ./hardening-out -- ./service
 ```
 
@@ -89,11 +109,16 @@ Replay it deterministically, or merge multiple scenario windows:
 
 ```sh
 sysdhardener analyze-fixture --output-dir ./replay ./windows/startup.json
-sysdhardener merge-fixtures --output ./windows/all.json ./windows/*.json
+sysdhardener merge-fixtures --output ./all.json ./windows/*.json
+sysdhardener coverage --fixture ./all.json
+sysdhardener explain ./all.json --json
 ```
 
 See [`docs/capture-replay.md`](docs/capture-replay.md) for the startup,
-steady-state, maintenance, failover, and shutdown checklist.
+normal, maintenance, recovery, and shutdown checklist. Compare a proposed
+drop-in against an independent capture with
+`sysdhardener validate --candidate hardening.conf --fixture other.json`.
+Even a conflict-free comparison is not proof the service will run.
 
 ### 4. Analyze a Recorded Fixture Envelope
 
@@ -142,16 +167,17 @@ findings and leaves configuration generation as an explicit opt-in.
 
 ### 1. `hardening.conf` (Optional systemd Drop-In, `--emit-config`)
 Pass `--emit-config` to write an actionable systemd drop-in. The file is only
-created when the central evidence gate marks the run actionable; incomplete
-evidence refuses the file with a diagnostic and preserves the detailed/JSON
-reports. The output contains a single warning line, exactly one `[Service]`
+created when the central evidence gate marks the run actionable. A known
+socket-delivery gap can suppress network settings while leaving independently
+supported filesystem settings available. Event loss, incomplete process scope,
+identity failures and unclassified gaps block the whole file. Detailed and JSON
+reports retain the reasons. The output contains a warning line, one `[Service]`
 header, and the derived settings:
 ```ini
 # WARNING: settings below are provisional and unverified; validate before use.
 [Service]
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=~CAP_SYS_ADMIN
-AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=yes
 ProtectControlGroups=yes
@@ -215,9 +241,9 @@ Understanding what `sysdhardener` is-and is not-capable of is essential for prop
 | `IPAddressDeny=` | Implemented; endpoint-gated |
 | `PrivateNetwork=` | Implemented; usage-gated |
 | `RestrictFileSystems=` | Implemented; metadata-gated |
-| `SystemCallFilter=` | Implemented; explicit opt-in (`--seccomp-mode`, `--seccomp-groups`) |
-| `SystemCallArchitectures=` | Implemented; explicit opt-in, always `native` |
-| `SystemCallErrorNumber=` | Implemented; explicit opt-in, always `EPERM` |
+| `SystemCallFilter=` | Automatic deny-list assessment for qualified scenarios; explicit mode/group overrides |
+| `SystemCallArchitectures=` | With a qualified filter, always `native` |
+| `SystemCallErrorNumber=` | With a qualified filter, always `EPERM` |
 
 See [`docs/directive-coverage.md`](docs/directive-coverage.md) for evidence
 requirements, systemd version constraints, deferred directives, and directives
@@ -227,9 +253,9 @@ that are not safely derivable from syscall observation.
 - **Recommendation Engine Only:** The tool **never applies** hardening directly to running services or unit files. All settings are provisional and unverified candidates that require validation in staging before use.
 - **Dynamic Profiling Window:** Observation is strictly dynamic. Syscalls and file paths not exercised during profiling (e.g. error handlers, log rotations, failover routines, periodic maintenance) will not generate events. Absence of evidence is *provisional*, never mathematical proof of non-use.
 - **Unit Policy Audit Boundaries:** `audit` reports `NoNewPrivileges=`, `User=`/`DynamicUser=`, `SupplementaryGroups=`, `PrivateMounts=`, `Delegate=`, `NotifyAccess=`, `KeyringMode=`, and `RootDirectory=`/`RootImage=` as policy assessments and manual-review items only; it never selects service accounts or generates MAC policies. Candidate drop-ins that weaken protection, introduce ambiguous semantics, or fail offline verification are blocked without reloading the host.
-- **Directive Coverage:** The complete implemented, deferred, and non-derivable directive matrix is in [`docs/directive-coverage.md`](docs/directive-coverage.md), with the generated directive registry inventory in [`docs/directive-inventory.md`](docs/directive-inventory.md). Derives `SystemCallFilter=`, `SystemCallArchitectures=`, and `SystemCallErrorNumber=` only through the explicit opt-in `--seccomp-mode allow-list|deny-list --seccomp-groups ...` path with complete multi-window syscall evidence; the experimental prototype remains separate (see [`docs/seccomp-evaluation.md`](docs/seccomp-evaluation.md)). Does **not** derive MAC/LSM policies (SELinux/AppArmor).
+- **Directive Coverage:** See the [directive matrix](docs/directive-coverage.md), [generated registry](docs/directive-inventory.md) and [seccomp gates](docs/seccomp-evaluation.md). `explain` separates deployment-dependent review items from settings eligible for output. SELinux and AppArmor are outside the observation scope.
 - **Filesystem Context & Path Placement:** With observed accepted accesses under `/home`, `/root`, or `/run/user`, the candidate is `ProtectHome=read-only` from systemd v214, not `yes`. A candidate write exception is the observed path's parent cluster, not its siblings. On known v214-v230 hosts, a home write has no supported `ReadWritePaths=` exception (available since v231), so `ProtectHome` is omitted rather than blocking that observed write; protection is consequently not provided for that home access. From v231, the read-only candidate is paired with the derived exception when it is safely scoped. In one fresh Ubuntu 26.04/systemd 259.5/Redis 8.0.5 disposable-QEMU run (2026-10-11), `/root/data` writes succeeded and `/root/.ssh` writes failed read-only under a transient unit using the generated candidate. This validates only that case; candidates remain provisional and require validation on the target system.
-- **Least-Privilege Observation:** `observe` needs no extra capability because it traces its own child, unless `--target-uid`/`--target-gid` explicitly changes the child identity (requires root). `attach` uses same-uid descendant permissions; `CAP_SYS_PTRACE` is only required for a process the caller cannot already trace. `bpf-observe` requires `CAP_BPF` and `CAP_NET_ADMIN`, or `CAP_SYS_ADMIN` as the backward-compatible fallback. Missing capabilities produce a typed refusal naming the requirement. Attach never changes the target's credentials; observe changes them only for an explicit target identity request. Non-root observation remains permitted but reports degraded visibility.
+- **Least-Privilege Observation:** `observe` needs no extra capability because it traces its own child, unless `--target-uid`/`--target-gid` explicitly changes the child identity (requires root). `attach` uses same-uid descendant permissions; `CAP_SYS_PTRACE` is only required for a process the caller cannot already trace. `bpf-observe` requires `CAP_BPF`, `CAP_NET_ADMIN` and `CAP_PERFMON`, or `CAP_SYS_ADMIN` as the backward-compatible fallback. Missing capabilities produce a typed refusal naming the requirement. Attach never changes the target's credentials; observe changes them only for an explicit target identity request. Non-root observation remains permitted but reports degraded visibility.
 - **Kernel & Architecture Scope:** Runtime observation derives purely from syscalls. Complex arbitrary mount namespace re-binds and non-syscall LSM audits (e.g. SELinux/AppArmor) are **deferred** research areas.
 - **Non-Invasive Execution:** On exit, observers cleanly detach, restoring process execution and signal state without residue.
 
@@ -254,7 +280,9 @@ The CLI uses distinct, machine-parsable exit codes:
 
 ### Download a release
 
-Download the latest Linux x86-64 archive from the [GitHub Releases page](https://github.com/Xyz00777/sysdhardener/releases/latest). Verify it with the accompanying SHA-256 file, then extract and run it:
+Choose an archive from [GitHub Releases](https://github.com/Xyz00777/sysdhardener/releases). A Git tag is not a published release. Older releases may have only an x86-64 archive and an unsigned checksum. For signed builds, [verify the workflow identity and provenance](RELEASING.md#verify-a-download) before extracting or executing anything. A checksum alone detects corruption, not substitution.
+
+After authentication, for x86-64 GNU/Linux in a fresh directory:
 
 ```sh
 sha256sum --check sysdhardener-linux-x86_64.tar.gz.sha256
@@ -262,7 +290,13 @@ tar -xzf sysdhardener-linux-x86_64.tar.gz
 ./sysdhardener --help
 ```
 
-Release artifacts are published for `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), and `aarch64-unknown-linux-gnu`; the glibc-linked binaries require glibc 2.35 or newer. Each archive contains the executable, the compiled `sysdhardener-ebpf` object, shell completions, man pages, this README, and the MIT license. Release builds enable `bpf-observe`; local default Cargo builds keep that feature opt-in. Releases also publish per-target CycloneDX SBOMs with checksums and GitHub build-provenance attestations. Other targets are not qualified and are explicitly refused; see [`docs/release-support.md`](docs/release-support.md) for the support matrix, runtime-qualification scope, packaging checks, and refusal policy.
+The current pipeline targets `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` (static), and `aarch64-unknown-linux-gnu`; the glibc-linked binaries require glibc 2.35 or newer. It packages the CLI with `bpf-observe`, the compiled `sysdhardener-ebpf` object, completions, man pages, README and license. Local Cargo builds include the loader by default. Check the actual release assets and [support matrix](docs/release-support.md) for scope and limitations.
+
+### Local packages
+
+From a checkout containing the packaging files, `nix build .` builds the CLI and `nix run . -- --help` runs it. The default Nix package does not include the separate kernel object. See [packaging instructions](packaging/README.md) for the object override and Debian, RPM and Arch recipes. These packages do not start a service or apply recommendations.
+
+See [support and compatibility](SUPPORT.md) and [private security reporting](SECURITY.md).
 
 ### Development Environment (Nix & direnv)
 

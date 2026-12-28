@@ -1,4 +1,8 @@
-//! Startup availability preflight for the cgroup sockaddr eBPF observer.
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "loader internals shared by sibling modules"
+)]
+//! Startup availability preflight for the exact-cgroup eBPF observer.
 //!
 //! The preflight runs before any object load or cgroup attach. It is pure
 //! for callers that construct [`PreflightInput`], and [`check_startup`]
@@ -6,9 +10,52 @@
 
 /// cgroup v2 filesystem magic (`CGROUP2_SUPER_MAGIC`).
 const CGROUP2_SUPER_MAGIC: u64 = 0x6367_7270;
-const REQUIRED_PROGRAMS: [&str; 8] = [
+pub(super) fn valid_fd(fd: &std::fs::File) -> bool {
+    use std::os::fd::AsRawFd;
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    statfs_magic(std::path::Path::new(&path)) == Some(CGROUP2_SUPER_MAGIC)
+}
+pub(super) const SOCKETS: [&str; 8] = [
     "bind4", "bind6", "connect4", "connect6", "sendmsg4", "sendmsg6", "recvmsg4", "recvmsg6",
 ];
+pub(super) const TRACES: [(&str, &str, &str); 5] = [
+    ("sys_enter", "raw_syscalls", "sys_enter"),
+    ("sys_exit", "raw_syscalls", "sys_exit"),
+    ("task_fork", "sched", "sched_process_fork"),
+    ("task_exec", "sched", "sched_process_exec"),
+    ("task_exit", "sched", "sched_process_exit"),
+];
+
+fn field(format: &str, expected: &str) -> bool {
+    format.lines().any(|line| {
+        line.split_whitespace()
+            .collect::<String>()
+            .starts_with(expected)
+    })
+}
+
+pub(super) fn trace_layout() -> bool {
+    ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"]
+        .iter()
+        .any(|root| {
+            TRACES.iter().all(|(_, group, name)| {
+                let base = format!("{root}/events/{group}/{name}");
+                std::path::Path::new(&format!("{base}/id")).is_file()
+                    && (*group == "sched"
+                        || std::fs::read_to_string(format!("{base}/format")).is_ok_and(|text| {
+                            field(&text, "field:longid;offset:8;size:8;signed:1;")
+                                && if *name == "sys_exit" {
+                                    field(&text, "field:longret;offset:16;size:8;signed:1;")
+                                } else {
+                                    field(
+                                        &text,
+                                        "field:unsignedlongargs[6];offset:16;size:48;signed:0;",
+                                    )
+                                }
+                        }))
+            })
+        })
+}
 const CAP_NET_ADMIN_BIT: u64 = 12;
 const CAP_SYS_ADMIN_BIT: u64 = 21;
 const CAP_BPF_BIT: u64 = 39;
@@ -16,6 +63,8 @@ const CAP_BPF_BIT: u64 = 39;
 /// Stable failure code for one availability check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvailabilityCode {
+    /// Missing tracefs events or incompatible raw syscall fields.
+    TracepointsUnavailable,
     /// Host architecture is not `x86_64` or `aarch64`.
     ArchitectureUnsupported,
     /// The BPF object could not be read.
@@ -35,6 +84,7 @@ impl AvailabilityCode {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::TracepointsUnavailable => "tracepoints_unavailable",
             Self::ArchitectureUnsupported => "architecture_unsupported",
             Self::ObjectMissingOrUnreadable => "object_missing_or_unreadable",
             Self::ObjectInvalidOrMissingSymbols => "object_invalid_or_missing_symbols",
@@ -118,7 +168,7 @@ pub fn check_startup(object: Option<&[u8]>, cgroup: &std::path::Path) -> Availab
     } else {
         0
     };
-    preflight(&PreflightInput {
+    let mut report = preflight(&PreflightInput {
         architecture,
         object_readable: object.is_some(),
         object_valid,
@@ -127,7 +177,15 @@ pub fn check_startup(object: Option<&[u8]>, cgroup: &std::path::Path) -> Availab
         cgroup_is_directory,
         cgroup_fs_magic,
         effective_capabilities: effective_capabilities(),
-    })
+    });
+    if report.available && !trace_layout() {
+        report.available = false;
+        report.checks.push(AvailabilityCheck {
+            code: AvailabilityCode::TracepointsUnavailable,
+            passed: false,
+        });
+    }
+    report
 }
 
 fn effective_capabilities() -> u64 {
@@ -184,10 +242,13 @@ pub fn preflight(input: &PreflightInput<'_>) -> AvailabilityReport {
         };
     }
     let symbols_ok = input.object_valid
-        && REQUIRED_PROGRAMS
+        && SOCKETS.iter().all(|name| input.programs.contains(name))
+        && TRACES
             .iter()
-            .all(|name| input.programs.contains(name))
-        && input.maps.contains(&"EVENTS");
+            .all(|(name, _, _)| input.programs.contains(name))
+        && ["EVENTS", "CONTROL", "LOST"]
+            .iter()
+            .all(|name| input.maps.contains(name));
     if !push(AvailabilityCode::ObjectInvalidOrMissingSymbols, symbols_ok) {
         return AvailabilityReport {
             available: false,
@@ -213,7 +274,7 @@ pub fn preflight(input: &PreflightInput<'_>) -> AvailabilityReport {
     let caps = input.effective_capabilities;
     let has_pair = caps & (1 << CAP_BPF_BIT) != 0 && caps & (1 << CAP_NET_ADMIN_BIT) != 0;
     let has_admin = caps & (1 << CAP_SYS_ADMIN_BIT) != 0;
-    let privileges_ok = has_pair || has_admin;
+    let privileges_ok = (has_pair && caps & (1 << 38) != 0) || has_admin;
     let _ = push(AvailabilityCode::PrivilegeMissing, privileges_ok);
     AvailabilityReport {
         available: privileges_ok,

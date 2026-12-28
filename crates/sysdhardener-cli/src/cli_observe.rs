@@ -109,8 +109,9 @@ pub struct ObserveArgs {
     /// Emit an event for every syscall in the complete architecture catalog.
     #[arg(
         long = "capture-syscalls",
-        help = "Capture all catalog syscalls (opt-in seccomp evidence collection).",
-        default_value_t = false
+        hide = true,
+        help = "Capture all catalog syscalls (default; retained for compatibility).",
+        default_value_t = true
     )]
     pub capture_syscalls: bool,
 
@@ -130,7 +131,7 @@ pub struct ObserveArgs {
     )]
     pub scenario: Option<String>,
 
-    /// Opt-in production seccomp flags.
+    /// Explicit overrides for automatic seccomp assessment.
     #[command(flatten)]
     pub seccomp: crate::cli_seccomp::SeccompFlags,
 

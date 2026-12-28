@@ -80,7 +80,7 @@ fn observation_mode_table_covers_all_modes_and_contract_limits() {
         9,
         "table must have nine columns"
     );
-    for mode in ["observe", "attach", "bpf-observe"] {
+    for mode in ["observe", "attach", "bpf-observe", "monitor"] {
         assert!(
             table
                 .iter()

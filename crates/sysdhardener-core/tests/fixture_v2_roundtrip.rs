@@ -41,6 +41,48 @@ fn v2_fixture(id: &str, coverage: CoverageQuality) -> Fixture {
 }
 
 #[test]
+fn replay_cannot_hide_ring_loss_behind_zero_summary_counts() {
+    let fixture = v2_fixture("ring", CoverageQuality::Complete);
+    let mut wire: serde_json::Value =
+        serde_json::from_slice(&serialize_fixture_v2(&fixture).unwrap()).unwrap();
+    let fields = wire.as_object_mut().unwrap();
+    fields.insert("dropped_events".into(), 0.into());
+    fields.insert("truncated".into(), false.into());
+    fields.insert(
+        "bpf_collection".into(),
+        serde_json::json!({
+            "ring_bytes": 1_048_576, "received_records": 4, "kernel_dropped_records": 500
+        }),
+    );
+    let parsed = parse_fixture(&serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert_eq!(parsed.dropped_events(), 500);
+    assert!(parsed.truncated());
+    assert_eq!(parsed.coverage(), CoverageQuality::Degraded);
+    assert_eq!(parsed.bpf_collection().unwrap().received_records, 4);
+    let merged = merge_fixtures(&[parsed, fixture]).unwrap();
+    assert!(merged.bpf_collection().is_none());
+    assert_eq!(merged.dropped_events(), 503);
+    assert!(merged.truncated());
+}
+
+#[test]
+fn manager_build_flag_requires_agreement_across_all_windows() {
+    for left in [None, Some(true), Some(false)] {
+        let a = v2_fixture("a", CoverageQuality::Complete).with_manager_bpf_framework(left);
+        let bytes = serialize_fixture_v2(&a).unwrap();
+        assert_eq!(parse_fixture(&bytes).unwrap().manager_bpf_framework(), left);
+        for right in [None, Some(true), Some(false)] {
+            let b = v2_fixture("b", CoverageQuality::Complete).with_manager_bpf_framework(right);
+            let merged = merge_fixtures(&[a.clone(), b]).unwrap();
+            assert_eq!(
+                merged.manager_bpf_framework(),
+                if left == right { left } else { None }
+            );
+        }
+    }
+}
+
+#[test]
 fn captured_v2_fixture_round_trips_with_provenance_and_loss() {
     let fixture = v2_fixture("window-a", CoverageQuality::Complete);
     let bytes = serialize_fixture_v2(&fixture).expect("fixture serializes");

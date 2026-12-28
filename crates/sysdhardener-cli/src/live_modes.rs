@@ -88,6 +88,14 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         observation.target_status(),
         stats,
     );
+    let (mismatch, warning) = assess_identity(actual.as_ref(), expected.as_ref());
+    let gaps = crate::live_capture::ptrace_gaps(
+        &observation,
+        false,
+        mismatch || warning.is_some(),
+        inconclusive.is_some(),
+    );
+    let version = observation.executable_version().map(ToOwned::to_owned);
     let events = observation.into_events();
     tracing::info!(
         target: "sysdhardener.cli",
@@ -100,16 +108,15 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
         crate::live_capture::window_id(args.capture_fixture.as_deref(), "live-observer"),
         events,
         stats,
-        false,
+        &gaps,
     )
     .with_target_systemd_version(args.target_systemd_version)
     .with_provenance(
         Some(program.clone()),
-        None,
+        version,
         args.scenario.clone(),
         Some(args.duration_ms),
     );
-    let (mismatch, warning) = assess_identity(actual.as_ref(), expected.as_ref());
     warn_identity(actual.as_ref(), expected.as_ref(), mismatch, warning);
     let context = if matches!(report_status, TargetStatus::Unknown) {
         EvidenceContext::live_observed_incomplete()
@@ -125,7 +132,7 @@ pub fn run_observe(args: &ObserveArgs) -> ProcessOutcome {
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
+        &gaps,
         context,
         seccomp_selection.as_ref(),
     ) {
@@ -172,11 +179,10 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     let actual = observation.identity().cloned();
     let inconclusive =
         crate::live_outcome::classify_attach(observation.events().is_empty(), stats, interrupted);
-    let events = observation.into_events();
     tracing::info!(
         target: "sysdhardener.cli",
         attached_pid = pid,
-        captured_events = events.len(),
+        captured_events = observation.events().len(),
         dropped_events = stats.dropped_events(),
         capture_limit = ?stats.limit_hit(),
         process_tree = ?process_tree,
@@ -186,14 +192,6 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     let executable = std::fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
         .map(|path| path.display().to_string());
-    let fixture = crate::live_capture::ptrace_fixture(
-        crate::live_capture::window_id(args.capture_fixture.as_deref(), "attach-observer"),
-        events,
-        stats,
-        true,
-    )
-    .with_target_systemd_version(args.target_systemd_version)
-    .with_provenance(executable, None, args.scenario.clone(), args.duration_ms);
     let default_groups = actual
         .as_ref()
         .map(|identity| identity.groups().to_vec())
@@ -214,6 +212,20 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     };
     let (mismatch, warning) = assess_identity(actual.as_ref(), expected.as_ref());
     warn_identity(actual.as_ref(), expected.as_ref(), mismatch, warning);
+    let gaps = crate::live_capture::ptrace_gaps(
+        &observation,
+        true,
+        mismatch || warning.is_some(),
+        inconclusive.is_some(),
+    );
+    let fixture = crate::live_capture::ptrace_fixture(
+        crate::live_capture::window_id(args.capture_fixture.as_deref(), "attach-observer"),
+        observation.into_events(),
+        stats,
+        &gaps,
+    )
+    .with_target_systemd_version(args.target_systemd_version)
+    .with_provenance(executable, None, args.scenario.clone(), args.duration_ms);
     let context = EvidenceContext::attach_observed()
         .with_process_tree(process_tree)
         .with_identity(actual, expected, mismatch, warning);
@@ -224,7 +236,7 @@ pub fn run_attach(args: &AttachArgs) -> ProcessOutcome {
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
-        sysdhardener_observer::KNOWN_UNDELIVERED_SYSCALLS,
+        &gaps,
         context,
         seccomp_selection.as_ref(),
     ) {

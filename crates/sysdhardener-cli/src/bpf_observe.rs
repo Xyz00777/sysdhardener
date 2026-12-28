@@ -1,16 +1,11 @@
 //! `bpf-observe` application logic (feature-gated: `bpf-observe`).
 //!
 //! Attaches the eBPF observer to a target cgroup and runs the
-//! captured evidence through the standard analysis engine. The
-//! cgroup sockaddr hooks fire pre-operation, so every event is
-//! stamped `EventOutcome::Unknown`; an attempted family is a needed
-//! family, so the observed families enter the `RestrictAddressFamilies=`
-//! allow-list.
+//! captured evidence through the standard analysis engine. Socket hooks
+//! report attempts; only matched syscall exits supply return categories.
 //!
 //! This module is only compiled when the `bpf-observe` feature is
 //! enabled (it pulls the aya-based loader into the binary).
-
-use std::path::PathBuf;
 
 use sysdhardener_core::BoundedEventBuffer;
 use sysdhardener_core::CaptureLimits;
@@ -22,176 +17,14 @@ use crate::app::classify_analysis_error;
 use crate::finalize::{abandon_on_failure, finalize_summary, processing_failure};
 use crate::sinks_select::SinkSelection;
 
-const EBPF_SECCOMP_REFUSAL: &str = "seccomp requires ptrace/fixture syscall evidence; cgroup eBPF capture covers socket families only";
+const EBPF_SECCOMP_REFUSAL: &str = "seccomp requires ptrace/fixture syscall evidence; cgroup eBPF cannot establish syscall ABI or argument coverage";
+const BPF_GAPS: &[&str] = &[
+    "exact_cgroup_only",
+    "syscall_abi_unverified",
+    "argument_coverage_incomplete",
+];
 
-/// Argument set for `sysdhardener bpf-observe`.
-///
-/// The target is a cgroup directory (the unit's cgroup path on a
-/// systemd host, e.g. `/sys/fs/cgroup/system.slice/foo.service`); the
-/// loader attaches the cgroup sockaddr programs to that cgroup.
-#[derive(Debug, clap::Args)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "clap flag DTO carries independent boolean switches"
-)]
-pub struct BpfObserveArgs {
-    /// Path to the compiled eBPF object (see `scripts/build-ebpf.sh`).
-    #[arg(
-        long = "object",
-        value_name = "PATH",
-        required = true,
-        help = "Path to the compiled sysdhardener eBPF object (BPF ELF)."
-    )]
-    pub object: PathBuf,
-
-    /// Cgroup directory to attach the sockaddr programs to.
-    #[arg(
-        long = "cgroup",
-        value_name = "PATH",
-        required = true,
-        help = "Cgroup directory to attach the eBPF programs to."
-    )]
-    pub cgroup: PathBuf,
-
-    /// Capture window in milliseconds.
-    #[arg(
-        long = "duration-ms",
-        value_name = "N",
-        default_value_t = 10_000,
-        help = "Capture window in milliseconds (default: 10000)."
-    )]
-    pub duration_ms: u64,
-
-    /// Maximum live events retained in memory.
-    #[arg(
-        long = "max-events",
-        value_name = "N",
-        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_EVENTS,
-        help = "Maximum live events retained in memory."
-    )]
-    pub max_events: usize,
-
-    /// Maximum estimated live bytes retained in memory.
-    #[arg(
-        long = "max-bytes",
-        value_name = "N",
-        default_value_t = sysdhardener_core::DEFAULT_MAX_CAPTURE_BYTES,
-        help = "Maximum estimated live bytes retained in memory."
-    )]
-    pub max_bytes: usize,
-
-    /// Output directory for the default file sinks.
-    #[arg(
-        long = "output-dir",
-        value_name = "DIR",
-        help = "Output directory for the detailed and concise file sinks."
-    )]
-    pub output_dir: PathBuf,
-
-    /// Optional report envelope v2 JSON output.
-    #[arg(
-        long = "json",
-        value_name = "PATH",
-        help = "Optional path for the report envelope v2 JSON sink."
-    )]
-    pub json: Option<PathBuf>,
-
-    /// Optional path for a v2 fixture capture.
-    #[arg(
-        long = "capture-fixture",
-        value_name = "PATH",
-        help = "Write the observed cgroup window as a replayable v2 fixture."
-    )]
-    pub capture_fixture: Option<PathBuf>,
-
-    /// Emit the actionable systemd drop-in `hardening.conf`. Report-only
-    /// is the default; incomplete evidence still refuses the file.
-    #[arg(
-        long = "emit-config",
-        help = "Write actionable hardening.conf (report-only is the default).",
-        default_value_t = false
-    )]
-    pub emit_config: bool,
-
-    /// Return exit code 6 when evidence is insufficient for actionable analysis.
-    #[arg(
-        long = "require-actionable",
-        help = "Fail with exit code 6 when evidence is inconclusive or insufficient."
-    )]
-    pub require_actionable: bool,
-
-    /// Drop the default detailed sink.
-    #[arg(
-        long = "no-detailed",
-        help = "Do not write the detailed findings file.",
-        default_value_t = false
-    )]
-    pub no_detailed: bool,
-
-    /// Drop the default concise sink.
-    #[arg(
-        long = "no-concise",
-        help = "Do not write the concise hardening.conf file.",
-        default_value_t = false
-    )]
-    pub no_concise: bool,
-
-    /// Explicit target systemd major version for compatibility gating.
-    #[arg(
-        long = "target-systemd-version",
-        value_name = "MAJOR",
-        help = "Explicit target systemd major version used for compatibility gating."
-    )]
-    pub target_systemd_version: Option<u32>,
-
-    /// Scenario label for this observation window.
-    #[arg(
-        long = "scenario",
-        value_name = "NAME",
-        help = "Scenario label recorded in fixture provenance (startup, normal, maintenance, recovery, shutdown)."
-    )]
-    pub scenario: Option<String>,
-
-    /// Opt-in production seccomp flags.
-    #[command(flatten)]
-    pub seccomp: crate::cli_seccomp::SeccompFlags,
-
-    /// Include per-process pid attribution in the detailed findings.
-    #[arg(
-        long = "show-pids",
-        help = "Include the observed pids in the detailed findings.",
-        default_value_t = false
-    )]
-    pub show_pids: bool,
-
-    /// Cap on raw event TRACE lines (0 disables).
-    #[arg(
-        long = "max-trace-events",
-        alias = "max-raw-events",
-        value_name = "N",
-        help = "Cap on raw event TRACE lines (0 disables).",
-        default_value_t = sysdhardener_core::DEFAULT_RAW_EVENT_LOG_LIMIT
-    )]
-    pub max_trace_events: usize,
-
-    /// Optional file path to write raw event TRACE lines to.
-    #[arg(
-        long = "trace-file",
-        value_name = "PATH",
-        help = "Optional file path for raw event TRACE lines."
-    )]
-    pub trace_file: Option<PathBuf>,
-
-    /// Verbosity dial.
-    #[arg(
-        long = "verbose",
-        value_name = "LEVEL",
-        num_args = 0..=1,
-        default_missing_value = "default",
-        help = "Verbosity level: trace|debug|info|warn|error|off (default: RUST_LOG or info)."
-    )]
-    pub verbose: Vec<String>,
-}
+pub use crate::cli_bpf::BpfObserveArgs;
 
 /// Run one `bpf-observe` invocation.
 ///
@@ -230,11 +63,12 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         }
     };
 
-    let batch = match sysdhardener_bpf_loader::observe_cgroup_events_bounded(
+    let batch = match sysdhardener_bpf_loader::observe_activity(
         &object_bytes,
         &cgroup_file,
         args.duration_ms,
-        args.max_events,
+        args.max_events
+            .min(args.max_bytes / sysdhardener_bpf_loader::ActivityBatch::FRAME_BYTES),
     ) {
         Ok(batch) => batch,
         Err(error) => {
@@ -242,41 +76,46 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         }
     };
     let normalized_cgroup = sysdhardener_core::normalize_path(&args.cgroup);
-    let cgroup_str = normalized_cgroup.to_str().map(|s| {
-        let trimmed = s.trim_end_matches('/');
-        if trimmed.is_empty() { "/" } else { trimmed }
-    });
-    let observed =
-        sysdhardener_bpf_loader::sock_events_to_observed_with_cgroup(&batch.events, cgroup_str);
+    let Some(cgroup_str) = normalized_cgroup.to_str() else {
+        return processing_failure(&args.output_dir, "invalid cgroup label");
+    };
     let mut buffer = BoundedEventBuffer::new(CaptureLimits::from_millis(
         args.max_events,
         args.max_bytes,
         args.duration_ms,
     ));
-    for event in observed {
+    for event in batch.observed(cgroup_str) {
         buffer.push(event);
     }
     let captured = buffer.finish();
     let stats = captured.stats;
     let dropped_events = batch.dropped_events.saturating_add(stats.dropped_events());
-    let truncated = batch.limit_hit.is_some() || stats.limit_hit().is_some();
+    let truncated = dropped_events > 0
+        || batch.interrupted
+        || batch.limit_hit.is_some()
+        || stats.limit_hit().is_some();
     let inconclusive = crate::live_outcome::classify_cgroup(
         captured.events.is_empty(),
         dropped_events,
         batch.limit_hit.or_else(|| stats.limit_hit()),
-    );
+    )
+    .or_else(|| {
+        batch
+            .interrupted
+            .then_some(sysdhardener_core::InconclusiveReason::Interrupted)
+    });
     tracing::info!(
         target: "sysdhardener.cli",
         captured_events = captured.events.len(),
+        ring_bytes = batch.ring_bytes,
+        received_records = batch.received_records,
+        kernel_dropped_records = batch.kernel_dropped_records,
         dropped_events,
         capture_limit = ?batch.limit_hit,
         "eBPF observation complete"
     );
-    let coverage = if truncated {
-        CoverageQuality::Degraded
-    } else {
-        CoverageQuality::Complete
-    };
+    // Neither task ancestry nor argument/compat ABI coverage is established.
+    let coverage = CoverageQuality::Degraded;
     let fixture = crate::live_capture::with_capture_metadata(
         sysdhardener_core::Fixture::from_observation_with_id(
             crate::live_capture::window_id(args.capture_fixture.as_deref(), "cgroup-observer"),
@@ -287,6 +126,12 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
         ),
     )
     .with_target_systemd_version(args.target_systemd_version)
+    .with_bpf_collection(sysdhardener_core::BpfCollection {
+        ring_bytes: batch.ring_bytes,
+        received_records: batch.received_records,
+        kernel_dropped_records: batch.kernel_dropped_records,
+    })
+    .with_known_gaps(BPF_GAPS.iter().map(|gap| (*gap).to_owned()).collect())
     .with_provenance(
         Some(args.cgroup.display().to_string()),
         None,
@@ -296,8 +141,9 @@ pub fn run_bpf_observe(args: &BpfObserveArgs) -> ProcessOutcome {
     let summary = match crate::live_capture::analyze(
         &fixture,
         args.max_trace_events,
-        &[],
-        EvidenceContext::cgroup_observed(),
+        BPF_GAPS,
+        EvidenceContext::cgroup_observed()
+            .with_process_tree(sysdhardener_core::CoverageState::Partial),
         None,
     ) {
         Ok(summary) => summary,

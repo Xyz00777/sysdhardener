@@ -156,8 +156,16 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
     lines.push(CONCISE_WARNING.to_owned());
     lines.push(SERVICE_HEADER.to_owned());
     for (index, finding) in findings.iter().enumerate() {
-        let compatibility = finding.systemd_compatibility();
-        if !compatibility.is_supported() {
+        if finding.directive() == "RestrictAddressFamilies"
+            && finding.observed_families().is_empty()
+            && finding.recommended_families().is_empty()
+        {
+            return Err(Error::UnlinkedConciseSetting {
+                recommended: Vec::new(),
+                finding_index: Some(index),
+            });
+        }
+        if !finding.can_emit(findings) {
             continue;
         }
         if let Some(val) = finding.recommended_value() {
@@ -174,12 +182,6 @@ pub fn project_concise(findings: &[Finding]) -> Result<ConciseProjection, Error>
             }
             let tags: Vec<&str> = caps.iter().map(|c| c.as_str()).collect();
             lines.push(format!("{}=~{}", finding.directive(), tags.join(" ")));
-            continue;
-        }
-        if finding.is_advisory() {
-            // Successful operations cannot establish whether the target
-            // already held a capability or whether deployment policy permits
-            // granting it. Keep AmbientCapabilities advisory in reports only.
             continue;
         }
         let families: &[AddressFamily] = finding.recommended_families();

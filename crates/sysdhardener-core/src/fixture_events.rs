@@ -96,6 +96,9 @@ impl Fixture {
             seen_events: seen,
             dropped_events,
             truncated,
+            capture_architecture: None,
+            manager_bpf_framework: None,
+            bpf_collection: None,
             capture_kernel_version: None,
             capture_systemd_version: None,
             target_systemd_version: None,
@@ -108,6 +111,32 @@ impl Fixture {
             known_gaps: Vec::new(),
             events,
         }
+    }
+
+    /// Record the native architecture of the capture.
+    #[must_use]
+    pub fn with_capture_architecture(mut self, architecture: &str) -> Self {
+        self.capture_architecture = Some(architecture.to_owned());
+        self
+    }
+
+    /// Common native architecture, when recorded for every input.
+    #[must_use]
+    pub fn capture_architecture(&self) -> Option<&str> {
+        self.capture_architecture.as_deref()
+    }
+
+    /// Record the running manager's build flag, not proof of enforcement.
+    #[must_use]
+    pub const fn with_manager_bpf_framework(mut self, flag: Option<bool>) -> Self {
+        self.manager_bpf_framework = flag;
+        self
+    }
+
+    /// Capture-time manager build flag, unknown for missing or mixed evidence.
+    #[must_use]
+    pub const fn manager_bpf_framework(&self) -> Option<bool> {
+        self.manager_bpf_framework
     }
 
     /// Attach captured environment provenance to this fixture.

@@ -15,7 +15,6 @@ use crate::finding::Finding;
 use crate::fixture::Fixture;
 use crate::observed_event::ObservedEvent;
 use crate::ports::Capability;
-use crate::projection::ConciseProjection;
 use crate::recommendation::EventLoss;
 
 use crate::analysis::{OutputSummary, aggregate_evidence, capability_events};
@@ -65,7 +64,6 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
     let mut ambient_finding = ambient_finding;
     gate(&mut ambient_finding);
     let mut findings: Vec<Finding> = Vec::new();
-    let unknown_address_family = crate::analysis_evidence::has_unknown_address_family(fixture);
     let has_address_evidence = fixture.events().iter().any(|event| {
         !matches!(
             event.address_family(),
@@ -87,39 +85,56 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
         finding.event_loss(),
         resolved_host,
     );
-    findings.extend(restrictions.findings);
-    let mut seccomp_state = crate::evidence::CoverageState::NotApplicable;
-    if let Some(options) = seccomp {
-        match crate::derive_seccomp_from_fixture(
-            fixture,
-            options.architecture,
-            options.mode,
-            options.groups,
-            resolved_host.map_or(0, |version| version.major),
-        ) {
-            Ok(policy) => {
-                seccomp_state = crate::evidence::CoverageState::Complete;
-                let mut seccomp_findings =
-                    crate::seccomp_findings::policy_findings(&policy, &finding, compatibility);
-                for candidate in &mut seccomp_findings {
-                    gate(candidate);
-                }
-                findings.extend(seccomp_findings);
-            }
-            Err(refusal) => {
-                seccomp_state = crate::evidence::CoverageState::Partial;
-                crate::seccomp_findings::log_refusal(&refusal);
-            }
+    let mut gaps = known_gaps.to_vec();
+    for gap in fixture.known_gaps() {
+        if !gaps.contains(&gap.as_str()) {
+            gaps.push(gap.as_str());
         }
     }
-    let actionability = assess_evidence(
-        fixture,
-        &finding,
-        !capability_events.is_empty() || restrictions.has_kernel_restriction,
-        restrictions.has_filesystem_evidence,
-        &context,
-        seccomp_state,
-    );
+    let assess = |state| assess_evidence(fixture, &finding, &restrictions, &context, state, &gaps);
+    let mut actionability = assess(crate::CoverageState::NotApplicable);
+    let target = resolved_host.map_or(0, |version| version.major);
+    let policy = if let Some(options) = seccomp {
+        let result = if options.systemd_version != 0 && options.systemd_version != target {
+            Err(crate::SeccompRefusal::UnsupportedSystemdVersion(
+                options.systemd_version,
+            ))
+        } else if gaps.is_empty() {
+            crate::derive_seccomp_from_fixture(
+                fixture,
+                options.architecture,
+                options.mode,
+                options.groups,
+                target,
+            )
+        } else {
+            Err(crate::SeccompRefusal::KnownObservationGaps)
+        };
+        if let Err(refusal) = &result {
+            actionability = assess(crate::CoverageState::Partial);
+            crate::seccomp_findings::log_refusal(refusal);
+        }
+        result.ok()
+    } else if gaps.is_empty()
+        && actionability.withheld_reason().is_none()
+        && context.execution_context() == crate::ExecutionContext::Fixture
+    {
+        crate::seccomp_production::automatic_policy(fixture, target)
+    } else {
+        None
+    };
+    if policy.is_some() {
+        actionability = assess(crate::CoverageState::Complete);
+    }
+    findings.extend(restrictions.findings);
+    if let Some(policy) = policy {
+        let mut seccomp_findings =
+            crate::seccomp_findings::policy_findings(&policy, &finding, compatibility);
+        for candidate in &mut seccomp_findings {
+            gate(candidate);
+        }
+        findings.extend(seccomp_findings);
+    }
     apply_actionability(
         &actionability,
         &mut finding,
@@ -128,10 +143,7 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
         &mut findings,
     );
     warn_if_withheld(&actionability);
-    let (detailed, mut concise) = project_outputs(&findings, unknown_address_family)?;
-    if !actionability.is_actionable() {
-        concise = ConciseProjection::empty();
-    }
+    let (detailed, concise) = project_outputs(&findings)?;
     let observed_pids = fixture.observed_pids();
     let observed_cgroups = fixture.observed_cgroups();
     let event_loss = EventLoss::from_observation(
@@ -143,11 +155,10 @@ pub(crate) fn run_analysis_from_fixture_with_context_and_seccomp(
         crate::privilege_transition::privilege_transitions(fixture.events());
     let report_bytes = serialize_output(
         &findings,
-        fixture.capture_kernel_version(),
-        fixture.capture_systemd_version(),
+        fixture,
         resolved_host,
         &privilege_transitions,
-        known_gaps,
+        &gaps,
         &observed_cgroups,
         &context,
         &actionability,

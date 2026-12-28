@@ -89,7 +89,10 @@ fn dependency_and_conflict_references_are_known() {
     let ambient = directive_spec("AmbientCapabilities").expect("ambient spec");
     assert!(ambient.advisory_only);
     let seccomp = directive_spec("SystemCallFilter").expect("seccomp spec");
-    assert!(seccomp.opt_in);
+    assert!(
+        !seccomp.opt_in,
+        "qualified default deny-list needs no flags"
+    );
 }
 
 #[test]

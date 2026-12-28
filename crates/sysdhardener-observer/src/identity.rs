@@ -1,6 +1,26 @@
 //! Process identity reading and construction for live observation.
 
+use std::os::unix::fs::MetadataExt;
 use sysdhardener_core::ProcessIdentity;
+
+/// Stat only the kernel's link to the stopped tracee's current image. Never
+/// resolve the caller's command on PATH or execute workload version options.
+#[allow(clippy::redundant_pub_crate, reason = "observer sibling module helper")]
+pub(super) fn executable_fingerprint(pid: libc::pid_t) -> Option<String> {
+    let meta = std::fs::metadata(format!("/proc/{pid}/exe")).ok()?;
+    meta.is_file().then(|| {
+        format!(
+            "stat-v1:{}:{}:{}:{}.{:09}:{}.{:09}",
+            meta.dev(),
+            meta.ino(),
+            meta.size(),
+            meta.mtime(),
+            meta.mtime_nsec(),
+            meta.ctime(),
+            meta.ctime_nsec()
+        )
+    })
+}
 
 /// The calling process's effective identity (effective UID/GID and
 /// supplementary groups). Used as the actual identity for spawned

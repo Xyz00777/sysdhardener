@@ -65,7 +65,7 @@ pub enum Commands {
     /// artifacts to `--output-dir` (and optionally `--json`).
     AnalyzeFixture(AnalyzeFixtureArgs),
     /// Observe a real process: spawn the given command under the
-    /// ptrace observer, capture its address-family syscalls, run them
+    /// ptrace observer, capture process-tree syscall evidence, run it
     /// through the analysis engine, and write the recommendation
     /// artifacts. This is the live-observer mode of the product.
     Observe(ObserveArgs),
@@ -74,14 +74,21 @@ pub enum Commands {
     /// tool and keeps its systemd-managed identity. Requires the
     /// ptrace permission (same-UID or root).
     Attach(AttachArgs),
-    /// Attach the eBPF observer to a target cgroup and capture
-    /// socket-family evidence (feature-gated: `--features bpf-observe`).
+    /// Observe a cgroup through eBPF; requires kernel support and permissions.
     #[cfg(feature = "bpf-observe")]
     BpfObserve(crate::bpf_observe::BpfObserveArgs),
     /// Merge multiple v2 capture fixtures into one replayable window.
     MergeFixtures(MergeFixturesArgs),
     /// Check kernel, permissions, backend, tools, and compatibility readiness.
     Doctor(crate::cli_ops::DoctorArgs),
+    /// List compiled commands and hardening capabilities.
+    Features(crate::discovery::FeaturesArgs),
+    /// Show which parts of a service's lifecycle the capture covers.
+    Coverage(crate::discovery::CoverageArgs),
+    /// Sample a system service, including restarts, children and resources.
+    Monitor(crate::monitor::MonitorArgs),
+    /// Compare a proposed service policy with captured workloads offline.
+    Validate(crate::validate::ValidateArgs),
     /// Explain findings, uncertainty, and suppression reasons for a fixture.
     Explain(crate::cli_ops::ExplainArgs),
     /// Audit an installed or explicit systemd unit and compare candidate policy.
@@ -209,7 +216,7 @@ pub struct AnalyzeFixtureArgs {
     )]
     pub target_systemd_version: Option<u32>,
 
-    /// Opt-in production seccomp flags.
+    /// Explicit overrides for automatic seccomp assessment.
     #[command(flatten)]
     pub seccomp: crate::cli_seccomp::SeccompFlags,
 

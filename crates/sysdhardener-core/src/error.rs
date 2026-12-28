@@ -174,6 +174,10 @@ pub enum Error {
         index: u32,
     },
 
+    /// Offline candidate comparison failed or found an observed conflict.
+    #[error("candidate validation: {0}")]
+    CandidateValidation(String),
+
     /// The fixture could not be loaded from the filesystem. Carries
     /// a stable, redacted path description (no host paths leak in
     /// the typed discriminant).

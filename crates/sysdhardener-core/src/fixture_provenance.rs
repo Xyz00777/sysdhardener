@@ -54,10 +54,10 @@ pub struct WindowMetadata {
 
 fn normalize_scenario(raw: &str) -> String {
     let lower = raw.trim().to_ascii_lowercase();
-    if lower == "steady" {
-        "normal".to_owned()
-    } else {
-        lower
+    match lower.as_str() {
+        "steady" | "steady-state" | "steady state" => "normal".to_owned(),
+        "failover" => "recovery".to_owned(),
+        _ => lower,
     }
 }
 

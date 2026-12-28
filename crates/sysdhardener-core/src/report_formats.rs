@@ -239,7 +239,7 @@ pub fn to_nixos(service_name: &str, findings: &[Finding]) -> String {
         nix_string(service_name)
     );
     for finding in findings {
-        if finding.is_advisory() || !finding.systemd_compatibility().is_supported() {
+        if !finding.can_emit(findings) {
             continue;
         }
         let value = rendered_finding_value(finding);

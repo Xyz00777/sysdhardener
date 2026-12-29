@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.2]
+
+- Refresh dependencies and pinned GitHub Actions: clap 4.6.10, clap_mangen 0.3.4, insta 1.49.0, libc 0.2.192, thiserror 2.0.27, tracing 0.1.45; actions/upload-artifact v7.0.2, actions/download-artifact v8.0.2, actions/attest-build-provenance v4.2.2, cachix/install-nix-action v32.1.1, sigstore/cosign-installer v4.1.4.
+
 ## [0.13.1]
 
 - Fix release qualification to tolerate harmless `readelf` warnings emitted on Ubuntu 22.04 build runners.

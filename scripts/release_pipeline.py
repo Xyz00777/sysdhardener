@@ -105,9 +105,10 @@ def plan():
             env={**env, "RELEASE_BASE_REF": base},
         )
         if git("tag", "--list", tag):
+            tagged = git("rev-parse", f"refs/tags/{tag}^{{commit}}")
             require(
-                git("rev-parse", f"refs/tags/{tag}^{{commit}}") == env["GITHUB_SHA"],
-                "Immutable tag already points elsewhere",
+                same_tree(tagged, env["GITHUB_SHA"]),
+                "Immutable tag points to different source contents",
             )
     notes(tag)
     with open(env["GITHUB_OUTPUT"], "a") as output:
@@ -181,6 +182,11 @@ def tag_commit(tag):
     return None
 
 
+def same_tree(left, right):
+    """Whether two commits contain exactly the same tracked source tree."""
+    return git("rev-parse", f"{left}^{{tree}}") == git("rev-parse", f"{right}^{{tree}}")
+
+
 def find_release(tag):
     # The by-tag endpoint omits drafts. An API error must never mean “absent”.
     matches = []
@@ -252,10 +258,16 @@ def publish():
     hashes = {**check(True), REPORT.name: digest(REPORT)}
     body = notes(tag) + f"\n\n<!-- release.yml:{sha} -->"
     current = tag_commit(tag)
-    require(current in (None, sha), "Refusing to move an immutable tag")
+    require(
+        current is None or same_tree(current, sha),
+        "Refusing to publish from a tag with different source contents",
+    )
     release = find_release(tag)
     if release and not release["draft"]:
-        require(current == sha, "Published release has no matching tag")
+        require(
+            current is not None and same_tree(current, sha),
+            "Published release has no matching tag",
+        )
         published = asset_map(release)
         # Bundles and the report vary by signing run. The original unsigned
         # artifacts must still match the qualified build exactly.
@@ -269,8 +281,15 @@ def publish():
         return
     if not release:
         release = api(
-            "releases", "POST", tag_name=tag, target_commitish=sha, name=tag, body=body, draft=True
+            "releases",
+            "POST",
+            tag_name=tag,
+            target_commitish=current or sha,
+            name=tag,
+            body=body,
+            draft=True,
         )
+    release_target = current or sha
     path = f"releases/{release['id']}"
 
     def draft_assets():
@@ -278,7 +297,7 @@ def publish():
         require(
             draft["draft"]
             and draft["tag_name"] == tag
-            and draft["target_commitish"] == sha
+            and draft["target_commitish"] == release_target
             and draft["body"].replace("\r\n", "\n") == body
             and not draft["prerelease"],
             "Refusing unrelated or modified draft",
@@ -298,7 +317,7 @@ def publish():
     if current is None:
         # Create only. A concurrent creator causes a hard failure, never an update.
         api("git/refs", "POST", ref="refs/tags/" + tag, sha=sha)
-    require(tag_commit(tag) == sha, "Incorrect tag target")
+    require(tag_commit(tag) == release_target, "Incorrect tag target")
     for name, value in sorted(hashes.items()):
         if name in assets:
             asset = assets[name]
@@ -325,7 +344,7 @@ def publish():
         return {k: (v["id"], v["state"], v["digest"]) for k, v in assets.items()}
 
     require(snapshot(draft_assets()) == snapshot(actual), "Draft changed during verification")
-    require(tag_commit(tag) == sha, "Tag changed during staging")
+    require(tag_commit(tag) == release_target, "Tag changed during staging")
     api(path, "PATCH", draft=False)
 
 

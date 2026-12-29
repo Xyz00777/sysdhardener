@@ -167,8 +167,9 @@ class ReleaseTest(unittest.TestCase):
     def test_tag_conflict(self):
         self.signed()
         self.commit = "b" * 40
-        with self.assertRaisesRegex(SystemExit, "immutable"):
-            pipeline.publish()
+        with patch.object(pipeline, "same_tree", return_value=False):
+            with self.assertRaisesRegex(SystemExit, "different source contents"):
+                pipeline.publish()
         self.assertIsNone(self.release)
 
     def test_api_failure_is_not_absence(self):

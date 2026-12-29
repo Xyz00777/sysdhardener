@@ -66,6 +66,17 @@ fn replay_cannot_hide_ring_loss_behind_zero_summary_counts() {
 }
 
 #[test]
+fn v1_fixture_ignores_transport_counters() {
+    let v1_bytes = br#"{"schema_version":1,"fixture_id":"v1","first_timestamp_unix_ms":0,"last_timestamp_unix_ms":1,"coverage":"complete","seen_events":1,"dropped_events":0,"events":[{"source_id":"SRC-01","event_id":"e1","timestamp_unix_ms":0,"address_family":"unix","outcome":"success","args":"x"}],"bpf_collection":{"ring_bytes":1048576,"received_records":4,"kernel_dropped_records":500}}"#;
+    let parsed = parse_fixture(v1_bytes).expect("v1 parses");
+    assert_eq!(parsed.schema_version().get(), 1);
+    assert!(parsed.bpf_collection().is_none());
+    assert_eq!(parsed.dropped_events(), 0);
+    assert!(!parsed.truncated());
+    assert_eq!(parsed.coverage(), CoverageQuality::Complete);
+}
+
+#[test]
 fn manager_build_flag_requires_agreement_across_all_windows() {
     for left in [None, Some(true), Some(false)] {
         let a = v2_fixture("a", CoverageQuality::Complete).with_manager_bpf_framework(left);
